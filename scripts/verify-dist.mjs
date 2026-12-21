@@ -11,7 +11,7 @@ const pkg = JSON.parse(fs.readFileSync(path.join(cwd, "package.json"), "utf8"));
 if (pkg.dependencies && Object.keys(pkg.dependencies).length > 0) {
   throw new Error("Non-empty dependencies in package.json: " + JSON.stringify(pkg.dependencies));
 }
-const allowedDev = new Set(["typescript", "tsdown", "vitest", "@types/node"]);
+const allowedDev = new Set(["typescript", "tsdown", "vitest", "@types/node", "prettier"]);
 for (const k of Object.keys(pkg.devDependencies ?? {})) {
   if (!allowedDev.has(k)) throw new Error("Disallowed devDependency: " + k);
 }
@@ -122,8 +122,10 @@ try {
   fs.rmSync(tmpFile, { force: true });
 }
 
-console.log("CHECK_1_DEPS: OK (0 runtime deps, 4 allowed devDeps)");
-console.log("CHECK_2_DIST_ISOLATION: OK (zero node:, import, require, or Buffer identifier in dist/index.{js,cjs})");
+console.log(`CHECK_1_DEPS: OK (0 runtime deps, ${allowedDev.size} allowed devDeps)`);
+console.log(
+  "CHECK_2_DIST_ISOLATION: OK (zero node:, import, require, or Buffer identifier in dist/index.{js,cjs})",
+);
 console.log("CHECK_3_DTS_TSDOC: OK (dist/{index,node}.d.{ts,cts} present with TSDoc)");
 console.log("CHECK_4_SRC_INVARIANTS: OK (zero node:* outside src/node.ts, 1 safe 3-arg DataView)");
 console.log("CHECK_5_ESM_CJS_SMOKE: OK (ESM + CJS loaded and passed inspect + inspectFilePath)");

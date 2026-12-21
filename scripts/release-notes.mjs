@@ -55,11 +55,9 @@ function extractChangelogSection(targetVersion) {
 
 function getCommits(fromTag) {
   const range = fromTag ? `${fromTag}..HEAD` : "HEAD";
-  const output = execFileSync(
-    "git",
-    ["log", range, "--pretty=format:%H%x1f%s%x1f%b%x1e"],
-    { encoding: "utf8" },
-  );
+  const output = execFileSync("git", ["log", range, "--pretty=format:%H%x1f%s%x1f%b%x1e"], {
+    encoding: "utf8",
+  });
 
   return output
     .split("\x1e")
@@ -73,11 +71,7 @@ function getCommits(fromTag) {
         body: body.trim(),
       };
     })
-    .filter(
-      (c) =>
-        c.subject.length > 0 &&
-        !c.subject.startsWith("chore(release):"),
-    );
+    .filter((c) => c.subject.length > 0 && !c.subject.startsWith("chore(release):"));
 }
 
 function generateFromCommits(fromTag) {
