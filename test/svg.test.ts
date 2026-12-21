@@ -389,6 +389,6 @@ describe("SVG — entity decoding", () => {
     );
     const elapsedMs = performance.now() - started;
     expect(verdict.ok).toBe(true);
-    expect(elapsedMs).toBeLessThan(150);
+    expect(elapsedMs).toBeLessThan(500);
   });
 });

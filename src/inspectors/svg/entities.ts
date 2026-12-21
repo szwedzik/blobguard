@@ -288,10 +288,25 @@ export function decodeEntities(input: string): string {
   let lastFlushedIndex = 0;
 
   while (cursor >= 0 && cursor < input.length) {
-    const isNumeric =
-      cursor + NUMERIC_ENTITY_PREFIX_LENGTH < input.length &&
-      input.charCodeAt(cursor + 1) === CHAR_HASH;
-    const decoded = isNumeric ? parseNumericEntity(input, cursor) : parseNamedEntity(input, cursor);
+    let decoded: { replacement: string; endIndex: number } | undefined;
+    const nextChar = cursor + 1 < input.length ? input.charCodeAt(cursor + 1) : 0;
+    if (nextChar === CHAR_HASH) {
+      if (cursor + NUMERIC_ENTITY_PREFIX_LENGTH < input.length) {
+        const thirdChar = input.charCodeAt(cursor + NUMERIC_ENTITY_PREFIX_LENGTH);
+        if (
+          (thirdChar >= CHAR_DIGIT_0 && thirdChar <= CHAR_DIGIT_9) ||
+          thirdChar === CHAR_LOWER_X ||
+          thirdChar === CHAR_UPPER_X
+        ) {
+          decoded = parseNumericEntity(input, cursor);
+        }
+      }
+    } else if (
+      (nextChar >= CHAR_UPPER_A && nextChar <= CHAR_UPPER_Z) ||
+      (nextChar >= CHAR_LOWER_A && nextChar <= CHAR_LOWER_Z)
+    ) {
+      decoded = parseNamedEntity(input, cursor);
+    }
     if (decoded !== undefined) {
       if (chunks === undefined) chunks = [];
       if (cursor > lastFlushedIndex) chunks.push(input.slice(lastFlushedIndex, cursor));
