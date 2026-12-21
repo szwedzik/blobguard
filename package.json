@@ -1,6 +1,6 @@
 {
   "name": "blobguard",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Zero-dependency, universal TypeScript pre-flight security validator for untrusted file uploads.",
   "license": "MIT",
   "author": "Paweł Łukasiewicz",
