@@ -5,7 +5,7 @@
 ## Type of change
 
 <!-- Tick at least one. The PR title must be a Conventional Commit header such as
-"fix(zip): reject overlapping entries": it becomes the squash commit on main and decides the npm release bump. -->
+"fix(zip): reject overlapping entries": it becomes the squash commit on main and feeds the next release's version bump. -->
 
 - [ ] `fix`: bug or security fix (patch release)
 - [ ] `feat`: new capability (minor release)

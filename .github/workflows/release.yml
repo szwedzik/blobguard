@@ -1,16 +1,12 @@
 name: Release to npm
 
+# Manual only: pushes to main never publish. Start a release from Actions → "Release to npm"
+# → "Run workflow" once main holds everything that should ship.
 on:
-  push:
-    branches: [main]
-    paths:
-      - "src/**"
-      - "package.json"
-      - "tsdown.config.mjs"
   workflow_dispatch:
     inputs:
       bump:
-        description: "Version bump strategy"
+        description: "Version bump (auto = from all commits since the last release tag)"
         type: choice
         default: auto
         options:
@@ -34,13 +30,8 @@ jobs:
     permissions:
       contents: write # push the version bump commit and tag, create the GitHub Release
       id-token: write # npm Trusted Publishing (OIDC) and provenance
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (
-        !startsWith(github.event.head_commit.message, 'chore(release):') &&
-        !contains(github.event.head_commit.message, '[skip release]') &&
-        !contains(github.event.head_commit.message, '[skip ci]')
-      )
+    # The bump commit is pushed to main, so never release from another branch.
+    if: github.ref == 'refs/heads/main'
 
     steps:
       - name: Checkout repository
@@ -90,15 +81,22 @@ jobs:
           elif [ "$PKG_VERSION" != "$NPM_VERSION" ]; then
             echo "package.json (${PKG_VERSION}) differs from npm (${NPM_VERSION:-none}); publishing as-is."
           else
-            COMMIT_MSG="$(git log -1 --pretty=%B)"
+            # Take the largest bump any commit since the last release asks for.
+            PREV_TAG="$(git describe --tags --abbrev=0 2>/dev/null || echo "")"
+            RANGE="${PREV_TAG:+${PREV_TAG}..}HEAD"
+            HEADERS="$(git log "$RANGE" --format=%s)"
+            BODIES="$(git log "$RANGE" --format=%b)"
+            echo "Commits since ${PREV_TAG:-the first commit}:"
+            echo "$HEADERS"
             MAJOR="${PKG_VERSION%%.*}"
-            if echo "$COMMIT_MSG" | grep -qE '(^BREAKING CHANGE:|^[a-z]+(\([^)]+\))?!:)'; then
+            if echo "$HEADERS" | grep -qE '^[a-z]+(\([^)]+\))?!:' ||
+              echo "$BODIES" | grep -qE '^BREAKING[ -]CHANGE:'; then
               if [ "$MAJOR" = "0" ]; then
                 TARGET_BUMP="minor"
               else
                 TARGET_BUMP="major"
               fi
-            elif echo "$COMMIT_MSG" | grep -qE '^feat(\([^)]+\))?:'; then
+            elif echo "$HEADERS" | grep -qE '^feat(\([^)]+\))?:'; then
               TARGET_BUMP="minor"
             else
               TARGET_BUMP="patch"

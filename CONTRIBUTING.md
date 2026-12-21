@@ -42,11 +42,21 @@ Commits follow [Conventional Commits](https://www.conventionalcommits.org/):
 Types: `feat`, `fix`, `refactor`, `docs`, `test`, `chore`, `ci`, `perf`, `build`, `style`,
 `revert`. Example: `fix(zip): reject overlapping entries`.
 
-When a push to `main` touches `src/**`, `package.json` or `tsdown.config.mjs`,
-`.github/workflows/release.yml` publishes to npm and picks the semver
-bump from the last commit: a `!` after the type (or a `BREAKING CHANGE:` footer) is a major bump
-(minor while the version is `0.x`), `feat` is a minor bump, and everything else is a patch.
-`scripts/release-notes.mjs` groups commits by type into the GitHub Release notes.
+## Releasing
+
+Pushing to `main` never publishes. When `main` holds everything that should ship:
+
+1. Add the release to `CHANGELOG.md` and push it.
+2. Run **Actions → Release to npm → Run workflow** (on `main`).
+
+The workflow tests and builds, bumps `package.json`, publishes to npm with provenance, then
+pushes a `chore(release): vX.Y.Z` commit, a tag and a GitHub Release whose notes
+`scripts/release-notes.mjs` groups by commit type.
+
+With **bump: auto** the version comes from every commit since the last release tag: a `!` after
+any type (or a `BREAKING CHANGE:` footer) is a major bump (minor while the version is `0.x`),
+any `feat` is a minor bump, and otherwise it is a patch. Pick `patch`, `minor` or `major` in
+the dropdown to override it.
 
 ## Pull requests
 
