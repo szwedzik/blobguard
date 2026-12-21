@@ -17,7 +17,7 @@ Zero-dependency, universal TypeScript pre-flight security validator for untruste
 
 - **Zero runtime dependencies** — every magic-byte sniffer, binary header parser, and token scanner is written from scratch on `Uint8Array` / `DataView`.
 - **Universal runtime** — the root entrypoint (`blobguard`) contains zero `node:*` imports (enforced by both `tsconfig.universal.json` and `scripts/verify-dist.mjs`). Runs identically in Node.js 18+, Bun, Deno, Cloudflare Workers, and browsers.
-- **Fail-closed & bounded** — malformed headers, truncated buffers, ZIP64 sentinels, invalid UTF-8, and excessive chunk/segment loops are rejected deterministically. Zero backtracking regexes run on untrusted content.
+- **Fail-closed & bounded** — malformed headers, truncated buffers, ZIP64 structures, invalid UTF-8, and excessive chunk/segment loops are rejected deterministically. Zero backtracking regexes run on untrusted content.
 - **Pooled `Buffer` safe** — every `DataView` is constructed strictly over `(bytes.buffer, bytes.byteOffset, bytes.byteLength)`, so `.subarray()` slices and pooled Node `Buffer` instances cannot escape their view.
 - **Pre-read size gates** — `inspectBlob` checks `blob.size` before calling `arrayBuffer()`; `blobguard/node`'s `inspectFilePath` opens the file without following symlinks and checks `fstat().size` on the handle before reading from disk.
 
@@ -237,7 +237,7 @@ if (verdict.ok) {
 | `image.rejectTrailingData`       | `boolean`                | `false`      | Reject bytes after `IEND` / `EOI` / `RIFF` end / GIF trailer (otherwise warns).                                                              |
 | `zip.maxEntries`                 | `number`                 | `500`        | Maximum Central Directory entries (positive integer).                                                                                        |
 | `zip.maxUncompressedBytes`       | `number`                 | `52_428_800` | Maximum total declared uncompressed size (50 MiB).                                                                                           |
-| `zip.maxCompressionRatio`        | `number`                 | `100`        | Maximum `uncompressed / compressed` ratio (entries & aggregate `> 4 KiB`).                                                                   |
+| `zip.maxCompressionRatio`        | `number`                 | `100`        | Maximum `uncompressed / compressed` ratio (entries & aggregate `> 4 KiB`, and against real archive size); rejects overlapping entries.       |
 | `zip.blockPathTraversal`         | `boolean`                | `true`       | Block `..`, leading `/` or `\`, Windows drives, null bytes (name and Unicode Path field), and symlink entries.                               |
 | `zip.blockEncrypted`             | `boolean`                | `true`       | Block encrypted flag bits 0/6 and WinZip AES method 99.                                                                                      |
 | `zip.blockNestedArchives`        | `boolean`                | `true`       | Block nested `.zip`, `.tar`, `.gz`, `.tgz`, `.rar`, `.7z`, `.jar`, `.apk`.                                                                   |
