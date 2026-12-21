@@ -2,39 +2,57 @@ name: Release to npm
 
 on:
   push:
-    tags:
-      - "v*"
+    branches: [main]
+    paths:
+      - "src/**"
+      - "package.json"
+      - "tsdown.config.mjs"
   workflow_dispatch:
+    inputs:
+      bump:
+        description: "Version bump strategy"
+        type: choice
+        default: auto
+        options:
+          - auto
+          - patch
+          - minor
+          - major
 
 permissions:
   contents: write
   id-token: write
 
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
-  publish:
+  release:
+    name: Build, bump & publish to npm
     runs-on: ubuntu-latest
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (
+        !startsWith(github.event.head_commit.message, 'chore(release):') &&
+        !contains(github.event.head_commit.message, '[skip release]') &&
+        !contains(github.event.head_commit.message, '[skip ci]')
+      )
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: Setup Node.js 22
+      # Do NOT pass registry-url here: setup-node's generated .npmrc writes an
+      # empty `_authToken` and `always-auth=true`, which breaks npm OIDC Trusted
+      # Publishing with ENEEDAUTH when NPM_TOKEN is unset.
+      - name: Setup Node.js 24
         uses: actions/setup-node@v4
         with:
-          node-version: 22
-          registry-url: "https://registry.npmjs.org"
+          node-version: 24
           cache: npm
-
-      - name: Verify tag matches package.json version
-        if: github.ref_type == 'tag'
-        run: |
-          TAG_VERSION="${GITHUB_REF_NAME#v}"
-          PKG_VERSION="$(node -p "require('./package.json').version")"
-          echo "Tag version: $TAG_VERSION"
-          echo "Package version: $PKG_VERSION"
-          if [ "$TAG_VERSION" != "$PKG_VERSION" ]; then
-            echo "Error: tag $GITHUB_REF_NAME does not match package.json version $PKG_VERSION" >&2
-            exit 1
-          fi
 
       - name: Install dependencies
         run: npm ci
@@ -51,34 +69,95 @@ jobs:
       - name: Verify bundle isolation, TSDoc, and ESM/CJS loads
         run: npm run verify
 
-      - name: Upgrade npm for OIDC Trusted Publishing
+      - name: Determine release version
+        id: version
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          INPUT_BUMP: ${{ inputs.bump || 'auto' }}
         run: |
-          if [ -z "$NODE_AUTH_TOKEN" ]; then
-            npm install -g npm@latest
+          PKG_VERSION="$(node -p "require('./package.json').version")"
+          NPM_VERSION="$(npm view blobguard version 2>/dev/null || echo "")"
+          echo "package.json version: ${PKG_VERSION}"
+          echo "npm latest version:   ${NPM_VERSION:-<unpublished>}"
+
+          BUMPED="false"
+          TARGET_BUMP=""
+
+          if [ "$INPUT_BUMP" != "auto" ]; then
+            TARGET_BUMP="$INPUT_BUMP"
+          elif [ "$PKG_VERSION" != "$NPM_VERSION" ]; then
+            echo "package.json (${PKG_VERSION}) differs from npm (${NPM_VERSION:-none}); publishing as-is."
           else
-            echo "NPM_TOKEN provided; skipping npm upgrade."
+            COMMIT_MSG="$(git log -1 --pretty=%B)"
+            MAJOR="${PKG_VERSION%%.*}"
+            if echo "$COMMIT_MSG" | grep -qE '(^BREAKING CHANGE:|^[a-z]+(\([^)]+\))?!:)'; then
+              if [ "$MAJOR" = "0" ]; then
+                TARGET_BUMP="minor"
+              else
+                TARGET_BUMP="major"
+              fi
+            elif echo "$COMMIT_MSG" | grep -qE '^feat(\([^)]+\))?:'; then
+              TARGET_BUMP="minor"
+            else
+              TARGET_BUMP="patch"
+            fi
           fi
+
+          if [ -n "$TARGET_BUMP" ]; then
+            echo "Bumping version (${TARGET_BUMP})..."
+            npm version "$TARGET_BUMP" --no-git-tag-version
+            BUMPED="true"
+          fi
+
+          FINAL_VERSION="$(node -p "require('./package.json').version")"
+          echo "version=${FINAL_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "bumped=${BUMPED}" >> "$GITHUB_OUTPUT"
+          echo "Target release version: v${FINAL_VERSION} (bumped=${BUMPED})"
 
       - name: Publish package to npm
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           IS_PRIVATE: ${{ github.event.repository.private }}
         run: |
-          FLAGS="--access public"
+          # Support optional NPM_TOKEN fallback; otherwise leave ~/.npmrc clean
+          # so npm 11.6+ uses GitHub Actions OIDC Trusted Publishing natively.
+          if [ -n "$NODE_AUTH_TOKEN" ]; then
+            printf '//registry.npmjs.org/:_authToken=%s\n' "$NODE_AUTH_TOKEN" > ~/.npmrc
+            trap 'rm -f ~/.npmrc' EXIT
+          else
+            rm -f ~/.npmrc
+          fi
+
+          FLAGS="--access public --ignore-scripts"
           if [ "$IS_PRIVATE" = "false" ]; then
             FLAGS="$FLAGS --provenance"
           fi
           npm publish $FLAGS
 
-      - name: Create GitHub Release
-        if: github.ref_type == 'tag'
+      - name: Commit version bump, tag, and create GitHub Release
         env:
+          VERSION: ${{ steps.version.outputs.version }}
+          BUMPED: ${{ steps.version.outputs.bumped }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            echo "GitHub Release $GITHUB_REF_NAME already exists; skipping."
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if [ "$BUMPED" = "true" ]; then
+            git add package.json package-lock.json
+            git commit -m "chore(release): v${VERSION} [skip ci]"
+            git push origin HEAD:main
+          fi
+
+          TAG="v${VERSION}"
+          if ! git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+            git tag -a "$TAG" -m "Release ${TAG}"
+            git push origin "$TAG"
           else
-            gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes
+            echo "Tag ${TAG} already exists; skipping tag push."
+          fi
+
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "$TAG" --generate-notes
+          else
+            echo "GitHub Release ${TAG} already exists; skipping."
           fi
