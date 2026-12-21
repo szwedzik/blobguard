@@ -130,6 +130,8 @@ export interface ZipPolicy {
   maxEntries?: number;
   /**
    * Maximum total declared uncompressed size across all entries, in bytes.
+   * Because `blobguard` never decompresses ZIP payloads, this validates header metadata;
+   * downstream extractors must still cap the bytes they actually write.
    *
    * @defaultValue `52_428_800` (50 MiB)
    */
@@ -139,6 +141,9 @@ export interface ZipPolicy {
    * `uncompressedSize > 4096`, to the archive aggregate when total uncompressed size `> 4096`,
    * and against the real archive byte length. Entries declaring `compressedSize === 0` with
    * `uncompressedSize > 0` and overlapping entry data (Fifield bombs) are always rejected.
+   *
+   * Because `blobguard` never decompresses ZIP payloads, ratios use **declared** header sizes;
+   * downstream extractors must still enforce a hard output byte cap.
    *
    * @defaultValue `100`
    */
@@ -374,7 +379,8 @@ export interface GuardRejection {
   detectedMime?: AllowedMime;
   /**
    * Optional structured diagnostic context for logging or debugging
-   * (e.g., `{ width, height, maxPixels }` for pixel floods or `{ token, offset }` for PDF).
+   * (e.g., `{ width, height, maxPixels }` for pixel floods, `{ token, offset }` for PDF,
+   * or `{ suspected }` for disguised `UNSUPPORTED_TYPE` uploads).
    */
   details?: Record<string, unknown>;
 }

@@ -463,6 +463,8 @@ describe("GIF", () => {
     ["zero width", makeGif({ width: 0, height: 1 })],
     ["zero height", makeGif({ width: 1, height: 0 })],
     ["header only", utf8("GIF89a")],
+    ["GIF89a;<?php webshell", utf8("GIF89a;<?php system($_GET['c']); ?>")],
+    ["truncated oversized header", makeGif({ width: 65535, height: 65535 }).subarray(0, 13)],
     ["missing trailer", makeGif().subarray(0, makeGif().length - 1)],
     ["unknown block", concat(makeGif().subarray(0, 19), [0x99], makeGif().subarray(19))],
     ["no image data", concat(makeGif().subarray(0, 19), [0x3b])],

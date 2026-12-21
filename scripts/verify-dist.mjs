@@ -130,6 +130,47 @@ try {
   fs.rmSync(tmpFile, { force: true });
 }
 
+// 6. Maintainability caps: keep src/ readable for a solo developer
+const MAX_CODE_FILE_LINES = 500;
+const MAX_FUNCTION_LINES = 90;
+const typesFile = path.join(cwd, "src", "types.ts");
+for (const file of srcFiles) {
+  const lines = fs.readFileSync(file, "utf8").split(/\r?\n/);
+  if (file !== typesFile && lines.length > MAX_CODE_FILE_LINES) {
+    throw new Error(
+      `File exceeds ${MAX_CODE_FILE_LINES}-line maintainability cap (${lines.length} lines): ${file}`,
+    );
+  }
+  for (let i = 0; i < lines.length; i++) {
+    const match = lines[i].match(/^(?:export\s+)?(?:async\s+)?function\s+(\w+)/);
+    if (!match) continue;
+    let depth = 0;
+    let started = false;
+    let end = i;
+    for (let j = i; j < lines.length; j++) {
+      const code = lines[j].replace(/\/\/.*$/, "").replace(/(["'`])(?:\\.|(?!\1).)*\1/g, "");
+      for (const ch of code) {
+        if (ch === "{") {
+          depth++;
+          started = true;
+        } else if (ch === "}") {
+          depth--;
+        }
+      }
+      if (started && depth === 0) {
+        end = j;
+        break;
+      }
+    }
+    const fnLines = end - i + 1;
+    if (fnLines > MAX_FUNCTION_LINES) {
+      throw new Error(
+        `Function ${match[1]} exceeds ${MAX_FUNCTION_LINES}-line cap (${fnLines} lines) in ${file}:${i + 1}`,
+      );
+    }
+  }
+}
+
 console.log(`CHECK_1_DEPS: OK (0 runtime deps, ${allowedDev.size} allowed devDeps)`);
 console.log(
   "CHECK_2_DIST_ISOLATION: OK (zero node:, import, require, or Buffer identifier in dist/index.{js,cjs})",
@@ -137,4 +178,7 @@ console.log(
 console.log("CHECK_3_DTS_TSDOC: OK (dist/{index,node}.d.{ts,cts} present with TSDoc)");
 console.log("CHECK_4_SRC_INVARIANTS: OK (zero node:* outside src/node.ts, 1 safe 3-arg DataView)");
 console.log("CHECK_5_ESM_CJS_SMOKE: OK (ESM + CJS loaded and passed inspect + inspectFilePath)");
+console.log(
+  "CHECK_6_MAINTAINABILITY: OK (all src code files <= 500 lines, all functions <= 90 lines)",
+);
 console.log("ALL_VERIFICATIONS_PASSED");

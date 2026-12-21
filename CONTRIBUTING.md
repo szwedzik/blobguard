@@ -19,6 +19,7 @@ npm test                # or `npm run test:coverage`, as CI runs it (fails below
 npm run format:check    # `npm run format` fixes formatting
 npm run build
 npm run verify          # bundle isolation, TSDoc and ESM/CJS load checks
+npm run bench           # optional: run when changing parsers or scanners
 ```
 
 ## Rules
@@ -31,7 +32,11 @@ npm run verify          # bundle isolation, TSDoc and ESM/CJS load checks
   strict forward progress), reads go through the bounds-checked helpers in `src/bytes.ts`, and
   no backtracking regexes run on untrusted input.
 - **Readable code.** Full JSDoc (`@param`, `@returns`, `@throws`) on every function, named
-  constants instead of magic numbers, descriptive names.
+  constants instead of magic numbers, descriptive names, and hard maintainability caps enforced by
+  `npm run verify` (`<= 500` lines per `src/` code file excluding `src/types.ts`, `<= 90` lines
+  per function).
+- **Fast hot paths.** Avoid per-byte or per-attribute allocations in scan loops, prefer native
+  `indexOf` over byte-by-byte JS loops, and benchmark parser changes with `npm run bench`.
 - **Tests with every change.** New functionality and every bug fix come with tests in `test/`
   that fail without the change. CI runs the whole suite, including the property-based fuzz tests
   in `test/fuzz.test.ts`, on every push and pull request.

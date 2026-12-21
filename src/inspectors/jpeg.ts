@@ -94,21 +94,18 @@ function isStandaloneMarker(marker: number): boolean {
  * @throws {MalformedError} If the buffer ends before a terminating marker is encountered.
  */
 function skipEntropyData(bytes: Uint8Array, startOffset: number): number {
-  const size = bytes.length;
   let scanOffset = startOffset;
-  while (scanOffset < size) {
-    if (bytes[scanOffset] !== JPEG_MARKER_PREFIX) {
-      scanOffset++;
-      continue;
-    }
-    const nextByte = bytes[scanOffset + 1];
+  for (;;) {
+    const markerOffset = bytes.indexOf(JPEG_MARKER_PREFIX, scanOffset);
+    if (markerOffset < 0) break;
+    const nextByte = bytes[markerOffset + 1];
     if (nextByte === undefined) break;
     if (nextByte === JPEG_STUFFED_ZERO || (nextByte >= JPEG_RST_MIN && nextByte <= JPEG_RST_MAX)) {
-      scanOffset += JPEG_STUFFED_PAIR_LENGTH; // Byte stuffing or restart marker
+      scanOffset = markerOffset + JPEG_STUFFED_PAIR_LENGTH; // Byte stuffing or restart marker
     } else if (nextByte === JPEG_MARKER_PREFIX) {
-      scanOffset += 1; // Fill byte
+      scanOffset = markerOffset + 1; // Fill byte
     } else {
-      return scanOffset;
+      return markerOffset;
     }
   }
   throw new MalformedError("JPEG scan data is truncated (no EOI)");

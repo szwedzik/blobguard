@@ -24,6 +24,12 @@ const ZIP_LOCAL = [0x50, 0x4b, 0x03, 0x04] as const;
 const ZIP_EOCD = [0x50, 0x4b, 0x05, 0x06] as const;
 /** 3-byte UTF-8 Byte Order Mark (`EF BB BF`). */
 const UTF8_BOM = [0xef, 0xbb, 0xbf] as const;
+/** DOS/PE executable magic prefix (`MZ`). */
+const PE_EXECUTABLE_MAGIC = [0x4d, 0x5a] as const;
+/** ELF binary executable magic prefix (`\x7FELF`). */
+const ELF_EXECUTABLE_MAGIC = [0x7f, 0x45, 0x4c, 0x46] as const;
+/** POSIX script shebang magic prefix (`#!`). */
+const SHEBANG_MAGIC = [0x23, 0x21] as const;
 
 /** Byte offset of the `"WEBP"` FourCC signature inside a RIFF/WebP header. */
 const WEBP_FOURCC_OFFSET = 8;
@@ -97,6 +103,42 @@ export function sniff(bytes: Uint8Array): AllowedMime | undefined {
   if (matchBytes(bytes, 0, PDF_MAGIC)) return "application/pdf";
   if (looksLikeSvg(bytes)) return "image/svg+xml";
   if (findPdfHeader(bytes) >= 0) return "application/pdf";
+  return undefined;
+}
+
+/**
+ * Best-effort diagnostic hint for unrecognized bytes rejected as `UNSUPPORTED_TYPE`.
+ *
+ * Detects a small set of high-signal executable and script signatures without regexes
+ * so logs and error messages can report suspected disguised uploads (for example PHP or
+ * HTML renamed to `.png`). Never used to allow files.
+ *
+ * @param bytes - Untrusted bytes that did not match any supported format signature.
+ * @returns A short suspected-type label (`"php"`, `"html"`, `"script"`, `"pe-executable"`,
+ *   `"elf-executable"`), or `undefined` when no known signature matches.
+ */
+export function detectSuspectedType(bytes: Uint8Array): string | undefined {
+  if (matchBytes(bytes, 0, PE_EXECUTABLE_MAGIC)) return "pe-executable";
+  if (matchBytes(bytes, 0, ELF_EXECUTABLE_MAGIC)) return "elf-executable";
+  if (matchBytes(bytes, 0, SHEBANG_MAGIC)) return "script";
+
+  const textStartOffset = skipWhitespace(
+    bytes,
+    matchBytes(bytes, 0, UTF8_BOM) ? UTF8_BOM.length : 0,
+  );
+  if (
+    matchAsciiCaseInsensitive(bytes, textStartOffset, "<?php") ||
+    matchAscii(bytes, textStartOffset, "<?=")
+  ) {
+    return "php";
+  }
+  if (
+    matchAsciiCaseInsensitive(bytes, textStartOffset, "<!doctype html") ||
+    matchAsciiCaseInsensitive(bytes, textStartOffset, "<html") ||
+    matchAsciiCaseInsensitive(bytes, textStartOffset, "<script")
+  ) {
+    return "html";
+  }
   return undefined;
 }
 

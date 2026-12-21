@@ -213,8 +213,8 @@ if (verdict.ok) {
 ### Non-Goals & Defense-in-Depth
 
 - **Not an antivirus / malware signature scanner.** Pair with ClamAV or EDR scanning when accepting general documents or archives from untrusted users.
-- **No decompression of PDF `/ObjStm` streams or ZIP payloads.** `blobguard` stays fast and bounded by avoiding zlib decompression entirely; the PDF scan reads raw bytes, so names inside compressed PDF 1.5+ `/ObjStm` object streams are not seen. Use a downstream PDF sanitizer if compressed object streams must be rewritten.
-- **Read-only inspection.** `blobguard` never mutates, strips metadata from, sanitizes, or re-encodes files. Continue to re-encode raster avatars downstream, serve user uploads from an isolated domain with `Content-Disposition: attachment` and strict `Content-Security-Policy`, and extract archives with safe path checks.
+- **No decompression of PDF `/ObjStm` streams or ZIP payloads.** `blobguard` stays fast and bounded by avoiding zlib decompression entirely; the PDF scan reads raw bytes (so names inside compressed PDF 1.5+ `/ObjStm` object streams are not seen), and ZIP size/ratio limits enforce **declared** header sizes (downstream extractors must still cap bytes written).
+- **Read-only inspection.** `blobguard` never mutates, strips metadata from, sanitizes, or re-encodes files. Re-encoding raster images (for example with `sharp`) is the only complete defense against payloads hidden inside image metadata chunks (`tEXt`, `COM`, `EXIF`). Continue to serve user uploads from an isolated domain with `Content-Disposition: attachment` and strict `Content-Security-Policy`, and extract archives with safe path checks.
 
 ---
 

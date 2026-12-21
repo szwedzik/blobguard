@@ -92,6 +92,48 @@ function calculateColorTableByteSize(packedFlags: number): number {
 }
 
 /**
+ * Validate a GIF image descriptor block, its optional local color table, and image sub-blocks.
+ *
+ * @param bytes - Complete GIF byte buffer.
+ * @param view - Bounds-scoped `DataView` over `bytes`.
+ * @param offset - Starting byte offset of the `0x2C` image descriptor.
+ * @param policy - Resolved guard policy enforcing per-frame dimension caps.
+ * @returns Frame pixel count, next offset after the sub-blocks, and any deferred rejection.
+ * @throws {MalformedError} If the descriptor, frame dimensions, or image data are malformed/truncated.
+ */
+function inspectGifImageDescriptor(
+  bytes: Uint8Array,
+  view: DataView,
+  offset: number,
+  policy: ResolvedPolicy,
+): {
+  framePixels: number;
+  nextOffset: number;
+  rejection?: Extract<InspectorResult, { ok: false }>;
+} {
+  const size = bytes.byteLength;
+  ensureBounds(size, offset, GIF_IMAGE_DESCRIPTOR_SIZE, "GIF image descriptor");
+  const frameWidth = readUint16LE(view, offset + GIF_FRAME_WIDTH_OFFSET);
+  const frameHeight = readUint16LE(view, offset + GIF_FRAME_HEIGHT_OFFSET);
+  const frameDimensions = checkDimensions(frameWidth, frameHeight, policy, "GIF frame");
+  const afterColorTableOffset =
+    offset +
+    GIF_IMAGE_DESCRIPTOR_SIZE +
+    calculateColorTableByteSize(readUint8(view, offset + GIF_FRAME_PACKED_OFFSET));
+  ensureBounds(size, afterColorTableOffset, GIF_LZW_MIN_CODE_SIZE_BYTES, "GIF image data");
+  const nextOffset = skipSubBlocks(
+    bytes,
+    view,
+    afterColorTableOffset + GIF_LZW_MIN_CODE_SIZE_BYTES,
+  );
+  return {
+    framePixels: frameWidth * frameHeight,
+    nextOffset,
+    ...(frameDimensions.ok ? {} : { rejection: frameDimensions }),
+  };
+}
+
+/**
  * Validate a GIF87a/GIF89a file's header, logical screen size, frame descriptors
  * (per-frame and cumulative animation pixel limits), and trailer.
  *
@@ -107,14 +149,16 @@ export function inspectGif(bytes: Uint8Array, policy: ResolvedPolicy): Inspector
   if (!matchAscii(bytes, 0, "GIF87a") && !matchAscii(bytes, 0, "GIF89a")) {
     throw new MalformedError("Invalid GIF signature");
   }
-  if (size < GIF_HEADER_SIZE) {
-    throw new MalformedError("GIF header is truncated", { size });
-  }
+  if (size < GIF_HEADER_SIZE) throw new MalformedError("GIF header is truncated", { size });
 
   const width = readUint16LE(view, GIF_WIDTH_OFFSET);
   const height = readUint16LE(view, GIF_HEIGHT_OFFSET);
   const screenDimensions = checkDimensions(width, height, policy, "GIF");
-  if (!screenDimensions.ok) return screenDimensions;
+  // Defer dimension/pixel-flood rejections until the GIF structure reaches a valid frame
+  // and trailer, so disguised scripts like `GIF89a;<?php...` report MALFORMED_FILE instead.
+  let pendingRejection: Extract<InspectorResult, { ok: false }> | undefined = screenDimensions.ok
+    ? undefined
+    : screenDimensions;
 
   let offset =
     GIF_HEADER_SIZE + calculateColorTableByteSize(readUint8(view, GIF_PACKED_FIELD_OFFSET));
@@ -130,27 +174,23 @@ export function inspectGif(bytes: Uint8Array, policy: ResolvedPolicy): Inspector
     if (introducerByte === GIF_TRAILER_BYTE) {
       loop.step(offset, offset + 1);
       if (frameCount === 0) throw new MalformedError("GIF has no image data");
-      return finishWithTrailing(screenDimensions.meta, offset + 1, size, policy, "GIF trailer");
+      if (pendingRejection !== undefined) return pendingRejection;
+      return finishWithTrailing(
+        (screenDimensions as Extract<typeof screenDimensions, { ok: true }>).meta,
+        offset + 1,
+        size,
+        policy,
+        "GIF trailer",
+      );
     } else if (introducerByte === GIF_EXTENSION_INTRODUCER) {
-      // Extension: introducer byte, label byte, followed by sub-blocks.
       ensureBounds(size, offset, GIF_EXTENSION_HEADER_SIZE, "GIF extension");
       nextOffset = skipSubBlocks(bytes, view, offset + GIF_EXTENSION_HEADER_SIZE);
     } else if (introducerByte === GIF_IMAGE_DESCRIPTOR_INTRODUCER) {
-      // Image descriptor + optional local color table + LZW min code size + sub-blocks.
-      ensureBounds(size, offset, GIF_IMAGE_DESCRIPTOR_SIZE, "GIF image descriptor");
-      const frameWidth = readUint16LE(view, offset + GIF_FRAME_WIDTH_OFFSET);
-      const frameHeight = readUint16LE(view, offset + GIF_FRAME_HEIGHT_OFFSET);
-      const frameDimensions = checkDimensions(frameWidth, frameHeight, policy, "GIF frame");
-      if (!frameDimensions.ok) return frameDimensions;
-      totalFramePixels += frameWidth * frameHeight;
-      const cumulativeRejection = checkCumulativePixels(totalFramePixels, policy, "GIF");
-      if (cumulativeRejection !== undefined) return cumulativeRejection;
-      const afterColorTableOffset =
-        offset +
-        GIF_IMAGE_DESCRIPTOR_SIZE +
-        calculateColorTableByteSize(readUint8(view, offset + GIF_FRAME_PACKED_OFFSET));
-      ensureBounds(size, afterColorTableOffset, GIF_LZW_MIN_CODE_SIZE_BYTES, "GIF image data");
-      nextOffset = skipSubBlocks(bytes, view, afterColorTableOffset + GIF_LZW_MIN_CODE_SIZE_BYTES);
+      const frame = inspectGifImageDescriptor(bytes, view, offset, policy);
+      pendingRejection ??= frame.rejection;
+      totalFramePixels += frame.framePixels;
+      pendingRejection ??= checkCumulativePixels(totalFramePixels, policy, "GIF");
+      nextOffset = frame.nextOffset;
       frameCount++;
     } else {
       throw new MalformedError("Unknown GIF block", { offset, introducer: introducerByte });

@@ -34,19 +34,24 @@ also turned into a rejection, so the pipeline fails closed. The verdict object i
 
 ## Modules
 
-| Module                                                  | Responsibility                                                                                                                                                        |
-| :------------------------------------------------------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/bytes.ts`                                          | `createSafeDataView` (the only `DataView` construction, respecting `byteOffset`/`byteLength` of pooled buffers), bounds-checked reads, `LoopGuard`, `MalformedError`. |
-| `src/sniff.ts`                                          | Magic-byte detection for PNG, JPEG, GIF, WebP, ZIP, SVG and PDF.                                                                                                      |
-| `src/filename.ts`                                       | Filename checks and the sanitized `safeFilename`.                                                                                                                     |
-| `src/inspectors/image.ts`                               | Shared dimension and pixel-budget checks.                                                                                                                             |
-| `src/inspectors/png.ts`, `jpeg.ts`, `gif.ts`, `webp.ts` | Chunk/segment/block walkers: structure, dimensions, animation frame budgets, trailing data.                                                                           |
-| `src/inspectors/zip.ts`                                 | Central directory walk: entry count, sizes and ratios, path traversal, symlinks, encryption, nested archives.                                                         |
-| `src/inspectors/svg.ts`                                 | Linear XML/CSS tokenizer: scripts, event handlers, external references, DTDs, XSLT, HTML/XML parsing differentials.                                                   |
-| `src/inspectors/pdf.ts`                                 | Token scan for active content (`/JavaScript`, `/OpenAction`, `/Launch`, …) and structure checks.                                                                      |
+| Module                                                             | Responsibility                                                                                                                                                        |
+| :----------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/bytes.ts`                                                     | `createSafeDataView` (the only `DataView` construction, respecting `byteOffset`/`byteLength` of pooled buffers), bounds-checked reads, `LoopGuard`, `MalformedError`. |
+| `src/policy.ts`                                                    | Eager policy validation and freezing (`resolvePolicy` with one helper per section).                                                                                   |
+| `src/sniff.ts`                                                     | Magic-byte detection for PNG, JPEG, GIF, WebP, ZIP, SVG and PDF, plus `detectSuspectedType` diagnostic hints.                                                         |
+| `src/filename.ts`                                                  | Filename checks and the sanitized `safeFilename`.                                                                                                                     |
+| `src/inspectors/image.ts`                                          | Shared dimension and pixel-budget checks.                                                                                                                             |
+| `src/inspectors/png.ts`, `jpeg.ts`, `gif.ts`, `webp.ts`            | Chunk/segment/block walkers: structure, dimensions, animation frame budgets, trailing data.                                                                           |
+| `src/inspectors/zip.ts` (+ `zip/{names,local}.ts`)                 | Central directory walk, entry name/extra/symlink rules, LFH cross-checks, overlap and orphan detection.                                                               |
+| `src/inspectors/svg.ts` (+ `svg/{entities,uri,css,attributes}.ts`) | Linear XML/CSS tokenizer, entity decoder, URI classifier, attribute checks, DTD/XSLT and HTML/XML differential checks.                                                |
+| `src/inspectors/pdf.ts`                                            | Token scan for active content (`/JavaScript`, `/OpenAction`, `/Launch`, …) and structure checks.                                                                      |
 
 Every parser loop is bounded by a `LoopGuard` (hard iteration cap and strict forward progress), and
-no regular expression with backtracking runs on untrusted input.
+no regular expression with backtracking runs on untrusted input. Inside tight scan loops, prefer
+native `indexOf` over byte-by-byte JS loops and avoid per-token or per-attribute allocations. To
+keep the codebase readable for a solo maintainer, parsing helpers stay separate from policy checks,
+and `scripts/verify-dist.mjs` enforces at most **500 lines per code file** (excluding `src/types.ts`)
+and **90 lines per function**.
 
 ## Build and verification
 
@@ -57,6 +62,8 @@ no regular expression with backtracking runs on untrusted input.
   single `DataView` invariant, and that both module formats load.
 - Tests (`test/`) use synthetic fixtures built in `test/fixtures.ts`, plus property-based fuzz tests;
   CI enforces at least 90% statement and 80% branch coverage.
+- `npm run bench` (`scripts/bench.mjs`) runs a reproducible throughput benchmark across all
+  supported formats against the built `dist/` bundle.
 
 See also the [assurance case](./ASSURANCE_CASE.md) and the
 [pipeline guide](https://szwedzik.github.io/blobguard-docs/guide/pipeline).

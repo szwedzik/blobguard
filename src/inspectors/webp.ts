@@ -248,9 +248,62 @@ function readVp8xDimensions(
 }
 
 /**
+ * Validate a non-initial top-level WebP chunk (`VP8 `, `VP8L`, `ANMF`, or duplicate `VP8X`).
+ *
+ * @param bytes - Complete WebP byte buffer.
+ * @param view - Bounds-scoped `DataView` over `bytes`.
+ * @param offset - Chunk start offset (used in duplicate-`VP8X` diagnostics).
+ * @param chunkType - 4-character RIFF FourCC chunk type.
+ * @param payloadOffset - Byte offset where the chunk payload begins.
+ * @param chunkSize - Declared chunk payload size in bytes.
+ * @param policy - Resolved guard policy.
+ * @returns Frame pixel count (0 for non-image chunks) and optional dimension rejection.
+ * @throws {MalformedError} If the chunk is malformed, oversized, or a duplicate `VP8X`.
+ */
+function inspectWebpFrameChunk(
+  bytes: Uint8Array,
+  view: DataView,
+  offset: number,
+  chunkType: string,
+  payloadOffset: number,
+  chunkSize: number,
+  policy: ResolvedPolicy,
+): { framePixels: number; rejection?: DimensionCheck } {
+  let frame: ImageDimensions | undefined;
+  if (chunkType === "VP8 ") {
+    frame = readVp8Dimensions(bytes, view, payloadOffset, chunkSize);
+  } else if (chunkType === "VP8L") {
+    frame = readVp8lDimensions(view, payloadOffset, chunkSize);
+  } else if (chunkType === "ANMF") {
+    if (chunkSize < ANMF_HEADER_SIZE) throw new MalformedError("WebP ANMF chunk too small");
+    frame = {
+      width: readUint24LE(view, payloadOffset + ANMF_WIDTH_OFFSET) + ANMF_DIMENSION_OFFSET,
+      height: readUint24LE(view, payloadOffset + ANMF_HEIGHT_OFFSET) + ANMF_DIMENSION_OFFSET,
+    };
+  } else if (chunkType === "VP8X") {
+    throw new MalformedError("Duplicate WebP VP8X chunk", { offset });
+  }
+  if (frame === undefined) return { framePixels: 0 };
+
+  const frameCheck = checkDimensions(frame.width, frame.height, policy, "WebP frame");
+  if (!frameCheck.ok) return { framePixels: 0, rejection: frameCheck };
+  if (chunkType === "ANMF") {
+    const nestedRejection = checkAnimationFrame(
+      bytes,
+      view,
+      payloadOffset,
+      chunkSize,
+      frame,
+      policy,
+    );
+    if (nestedRejection !== undefined) return { framePixels: 0, rejection: nestedRejection };
+  }
+  return { framePixels: frame.width * frame.height };
+}
+
+/**
  * Validate a WebP file's RIFF container, primary canvas header, every top-level chunk,
- * every `ANMF` frame's nested bitstreams, and cumulative animation pixels through the
- * end of the RIFF payload.
+ * every `ANMF` frame's nested bitstreams, and cumulative animation pixels.
  *
  * @param bytes - Untrusted WebP file bytes.
  * @param policy - Resolved guard policy enforcing dimension and trailing-data limits.
@@ -267,37 +320,31 @@ export function inspectWebp(bytes: Uint8Array, policy: ResolvedPolicy): Inspecto
   }
   ensureBounds(size, 0, WEBP_HEADER_MIN_SIZE, "WebP header");
   const riffSize = readUint32LE(view, RIFF_SIZE_OFFSET);
-  if (riffSize < WEBP_MIN_RIFF_SIZE) {
+  if (riffSize < WEBP_MIN_RIFF_SIZE)
     throw new MalformedError("WebP RIFF size too small", { riffSize });
-  }
   const riffEndOffset = RIFF_HEADER_SIZE + riffSize;
-  if (riffEndOffset > size) {
-    throw new MalformedError("WebP is truncated", { riffSize, size });
-  }
+  if (riffEndOffset > size) throw new MalformedError("WebP is truncated", { riffSize, size });
 
-  // First chunk at offset 12 defines the WebP canvas format.
   const firstChunkType = readAscii(bytes, WEBP_FIRST_CHUNK_OFFSET, FOURCC_LENGTH);
   const firstChunkSize = readUint32LE(view, WEBP_FIRST_CHUNK_SIZE_OFFSET);
   ensureBounds(riffEndOffset, WEBP_FIRST_CHUNK_DATA_OFFSET, firstChunkSize, "WebP first chunk");
 
-  let canvas: ImageDimensions;
-  if (firstChunkType === "VP8 ") {
-    canvas = readVp8Dimensions(bytes, view, WEBP_FIRST_CHUNK_DATA_OFFSET, firstChunkSize);
-  } else if (firstChunkType === "VP8L") {
-    canvas = readVp8lDimensions(view, WEBP_FIRST_CHUNK_DATA_OFFSET, firstChunkSize);
-  } else if (firstChunkType === "VP8X") {
-    canvas = readVp8xDimensions(view, WEBP_FIRST_CHUNK_DATA_OFFSET, firstChunkSize);
-  } else {
+  const canvas =
+    firstChunkType === "VP8 "
+      ? readVp8Dimensions(bytes, view, WEBP_FIRST_CHUNK_DATA_OFFSET, firstChunkSize)
+      : firstChunkType === "VP8L"
+        ? readVp8lDimensions(view, WEBP_FIRST_CHUNK_DATA_OFFSET, firstChunkSize)
+        : firstChunkType === "VP8X"
+          ? readVp8xDimensions(view, WEBP_FIRST_CHUNK_DATA_OFFSET, firstChunkSize)
+          : undefined;
+  if (canvas === undefined) {
     throw new MalformedError("Unknown WebP chunk at offset 12", { chunk: firstChunkType });
   }
-
   const canvasCheck = checkDimensions(canvas.width, canvas.height, policy, "WebP");
   if (!canvasCheck.ok) return canvasCheck;
   const meta: VerdictMeta = canvasCheck.meta;
 
-  // Bounded walk over every top-level chunk; validates nested bitstream and animation frame sizes.
   const loop = new LoopGuard(WEBP_MAX_CHUNKS, "WebP chunk");
-  // A simple VP8/VP8L file is its own image chunk; a VP8X container must carry one.
   let sawImageChunk = firstChunkType !== "VP8X";
   let totalFramePixels = 0;
   let offset = WEBP_FIRST_CHUNK_OFFSET;
@@ -310,44 +357,23 @@ export function inspectWebp(bytes: Uint8Array, policy: ResolvedPolicy): Inspecto
     const nextChunkOffset = nextRiffChunkOffset(payloadOffset, chunkSize, riffEndOffset);
 
     if (offset !== WEBP_FIRST_CHUNK_OFFSET) {
-      let frame: ImageDimensions | undefined;
-      if (chunkType === "VP8 ") {
-        frame = readVp8Dimensions(bytes, view, payloadOffset, chunkSize);
-      } else if (chunkType === "VP8L") {
-        frame = readVp8lDimensions(view, payloadOffset, chunkSize);
-      } else if (chunkType === "ANMF") {
-        if (chunkSize < ANMF_HEADER_SIZE) {
-          throw new MalformedError("WebP ANMF chunk too small");
-        }
-        frame = {
-          width: readUint24LE(view, payloadOffset + ANMF_WIDTH_OFFSET) + ANMF_DIMENSION_OFFSET,
-          height: readUint24LE(view, payloadOffset + ANMF_HEIGHT_OFFSET) + ANMF_DIMENSION_OFFSET,
-        };
-      } else if (chunkType === "VP8X") {
-        throw new MalformedError("Duplicate WebP VP8X chunk", { offset });
-      }
-
-      if (frame !== undefined) {
-        const frameCheck = checkDimensions(frame.width, frame.height, policy, "WebP frame");
-        if (!frameCheck.ok) return frameCheck;
-        if (chunkType === "ANMF") {
-          const nestedRejection = checkAnimationFrame(
-            bytes,
-            view,
-            payloadOffset,
-            chunkSize,
-            frame,
-            policy,
-          );
-          if (nestedRejection !== undefined) return nestedRejection;
-        }
-        totalFramePixels += frame.width * frame.height;
+      const checked = inspectWebpFrameChunk(
+        bytes,
+        view,
+        offset,
+        chunkType,
+        payloadOffset,
+        chunkSize,
+        policy,
+      );
+      if (checked.rejection !== undefined) return checked.rejection;
+      if (checked.framePixels > 0) {
+        totalFramePixels += checked.framePixels;
         const cumulativeRejection = checkCumulativePixels(totalFramePixels, policy, "WebP");
         if (cumulativeRejection !== undefined) return cumulativeRejection;
         sawImageChunk = true;
       }
     }
-
     loop.step(offset, nextChunkOffset);
     offset = nextChunkOffset;
   }

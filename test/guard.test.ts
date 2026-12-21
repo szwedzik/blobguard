@@ -188,11 +188,47 @@ describe("pipeline — filename, type, MIME and extension checks", () => {
     );
   });
 
-  it("rejects unknown content with UNSUPPORTED_TYPE", () => {
-    expect(codeOf(guardWith().inspect(utf8("#!/bin/sh\nrm -rf /\n")))).toBe("UNSUPPORTED_TYPE");
-    expect(codeOf(guardWith().inspect(utf8("<html><script>alert(1)</script></html>")))).toBe(
-      "UNSUPPORTED_TYPE",
-    );
+  it("rejects unknown content with UNSUPPORTED_TYPE and suspected-type hints", () => {
+    expect(guardWith().inspect(utf8("#!/bin/sh\nrm -rf /\n"))).toMatchObject({
+      ok: false,
+      code: "UNSUPPORTED_TYPE",
+      details: { suspected: "script" },
+    });
+    expect(guardWith().inspect(utf8("<html><script>alert(1)</script></html>"))).toMatchObject({
+      ok: false,
+      code: "UNSUPPORTED_TYPE",
+      details: { suspected: "html" },
+    });
+    expect(guardWith().inspect(utf8("  \n<!DOCTYPE html><body>x</body>"))).toMatchObject({
+      ok: false,
+      code: "UNSUPPORTED_TYPE",
+      details: { suspected: "html" },
+    });
+    expect(guardWith().inspect(utf8("<?php system($_GET['c']); ?>"))).toMatchObject({
+      ok: false,
+      code: "UNSUPPORTED_TYPE",
+      details: { suspected: "php" },
+    });
+    expect(
+      guardWith().inspect(new Uint8Array([0xef, 0xbb, 0xbf, ...utf8("<?= 1 ?>")])),
+    ).toMatchObject({
+      ok: false,
+      code: "UNSUPPORTED_TYPE",
+      details: { suspected: "php" },
+    });
+    expect(guardWith().inspect(new Uint8Array([0x4d, 0x5a, 0x90, 0x00]))).toMatchObject({
+      ok: false,
+      code: "UNSUPPORTED_TYPE",
+      details: { suspected: "pe-executable" },
+    });
+    expect(guardWith().inspect(new Uint8Array([0x7f, 0x45, 0x4c, 0x46, 0x02]))).toMatchObject({
+      ok: false,
+      code: "UNSUPPORTED_TYPE",
+      details: { suspected: "elf-executable" },
+    });
+    const plain = guardWith().inspect(utf8("hello world"));
+    expect(plain).toMatchObject({ ok: false, code: "UNSUPPORTED_TYPE" });
+    expect("details" in plain ? plain.details : undefined).toBeUndefined();
   });
 
   it("rejects types outside the allowlist with DISALLOWED_MIME (+ detectedMime)", () => {

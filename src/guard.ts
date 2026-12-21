@@ -1,8 +1,8 @@
 /**
  * `createGuard()` — the fail-closed pipeline orchestrator.
  *
- * Order (SPEC §5):
- *   1. pre-read size check (inspectBlob only)
+ * Order:
+ *   1. pre-read size check (`inspectBlob` only)
  *   2. byte size gate
  *   3. filename hygiene
  *   4. magic-byte sniffing
@@ -21,10 +21,9 @@ import { inspectPng } from "./inspectors/png.js";
 import { inspectSvg } from "./inspectors/svg.js";
 import { inspectWebp } from "./inspectors/webp.js";
 import { inspectZip } from "./inspectors/zip.js";
-import { sniff } from "./sniff.js";
+import { resolvePolicy } from "./policy.js";
+import { detectSuspectedType, sniff } from "./sniff.js";
 import {
-  ALL_MIMES,
-  DEFAULTS,
   MIME_EXTENSIONS,
   type AllowedMime,
   type GuardAcceptance,
@@ -38,6 +37,8 @@ import {
   type ResolvedPolicy,
   type UploadGuard,
 } from "./types.js";
+
+export { resolvePolicy };
 
 /**
  * Format inspectors keyed by detected MIME type; any missing entry fails closed.
@@ -53,238 +54,16 @@ const INSPECTORS: ReadonlyMap<AllowedMime, Inspector> = new Map<AllowedMime, Ins
   ["application/pdf", inspectPdf],
 ]);
 
-// ---------------------------------------------------------------------------
-// Policy validation
-// ---------------------------------------------------------------------------
-
 /**
- * Throw a `RangeError` prefixed with `createGuard:` for invalid policy limits.
- *
- * @param message - Description of the violated policy constraint.
- * @returns Never returns.
- * @throws {RangeError} Always thrown with the formatted message.
+ * Well-known non-canonical MIME aliases normalized before strict MIME comparison.
+ * A `Map` so untrusted keys such as `"__proto__"` or `"constructor"` never hit prototype members.
  */
-function throwPolicyRangeError(message: string): never {
-  throw new RangeError(`createGuard: ${message}`);
-}
-
-/**
- * Read an optional policy section object, defaulting to an empty object when omitted.
- *
- * @param value - Raw section value from user policy.
- * @param name - Policy section name used in error messages.
- * @returns The validated object record.
- * @throws {TypeError} If `value` is defined and not a plain non-array object.
- */
-function readOptionalObject(value: unknown, name: string): Record<string, unknown> {
-  if (value === undefined) return {};
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    throw new TypeError(`createGuard: ${name} must be an object`);
-  }
-  return value as Record<string, unknown>;
-}
-
-/**
- * Read an optional boolean policy option, falling back when `undefined`.
- *
- * @param value - Raw option value from user policy.
- * @param name - Dotted policy option path used in error messages.
- * @param fallback - Default boolean value when `value` is `undefined`.
- * @returns The resolved boolean value.
- * @throws {TypeError} If `value` is defined and not a boolean.
- */
-function readOptionalBoolean(value: unknown, name: string, fallback: boolean): boolean {
-  if (value === undefined) return fallback;
-  if (typeof value !== "boolean") {
-    throw new TypeError(`createGuard: ${name} must be a boolean`);
-  }
-  return value;
-}
-
-/**
- * Read an optional positive finite numeric policy option, falling back when `undefined`.
- *
- * @param value - Raw option value from user policy.
- * @param name - Dotted policy option path used in error messages.
- * @param fallback - Default numeric value when `value` is `undefined`.
- * @param requireInteger - When `true`, also require `Number.isInteger(value)`.
- * @returns The validated positive numeric value.
- * @throws {RangeError} If `value` is non-finite, `<= 0`, or non-integer when required.
- */
-function readOptionalPositiveNumber(
-  value: unknown,
-  name: string,
-  fallback: number,
-  requireInteger = false,
-): number {
-  if (value === undefined) return fallback;
-  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
-    throwPolicyRangeError(`${name} must be a finite number > 0`);
-  }
-  if (requireInteger && !Number.isInteger(value)) {
-    throwPolicyRangeError(`${name} must be an integer`);
-  }
-  return value;
-}
-
-/**
- * Validate and freeze a user-supplied {@link GuardPolicy} with all defaults applied.
- *
- * @param policy - Raw policy configuration passed to `createGuard`.
- * @returns A deeply frozen {@link ResolvedPolicy} ready for concurrent reuse.
- * @throws {TypeError} If `policy`, a policy section, or a boolean option has an invalid type.
- * @throws {RangeError} If any numeric limit or the `allow` list violates constraints.
- */
-export function resolvePolicy(policy: GuardPolicy): ResolvedPolicy {
-  if (policy === null || typeof policy !== "object") {
-    throw new TypeError("createGuard: policy must be an object");
-  }
-
-  const { maxBytes } = policy;
-  if (typeof maxBytes !== "number" || Number.isNaN(maxBytes) || maxBytes <= 0) {
-    throwPolicyRangeError("maxBytes must be > 0");
-  }
-  if (!Number.isFinite(maxBytes)) {
-    throwPolicyRangeError("maxBytes must be finite");
-  }
-
-  const minBytes = policy.minBytes ?? DEFAULTS.minBytes;
-  if (typeof minBytes !== "number" || !Number.isFinite(minBytes) || minBytes < 0) {
-    throwPolicyRangeError("minBytes must be a finite number >= 0");
-  }
-  if (minBytes > maxBytes) {
-    throwPolicyRangeError("minBytes must be <= maxBytes");
-  }
-
-  if (!Array.isArray(policy.allow) || policy.allow.length === 0) {
-    throwPolicyRangeError("allow must be a non-empty array of MIME types");
-  }
-  const allow = new Set<AllowedMime>();
-  for (const mime of policy.allow as unknown[]) {
-    if (typeof mime !== "string" || !(ALL_MIMES as readonly string[]).includes(mime)) {
-      throwPolicyRangeError(`unsupported MIME type in allow: ${String(mime)}`);
-    }
-    allow.add(mime as AllowedMime);
-  }
-
-  const filenameSection = readOptionalObject(policy.filename, "filename");
-  const imageSection = readOptionalObject(policy.image, "image");
-  const zipSection = readOptionalObject(policy.zip, "zip");
-  const svgSection = readOptionalObject(policy.svg, "svg");
-  const pdfSection = readOptionalObject(policy.pdf, "pdf");
-
-  return Object.freeze({
-    maxBytes,
-    minBytes,
-    allow,
-    strictMimeMatch: readOptionalBoolean(
-      policy.strictMimeMatch,
-      "strictMimeMatch",
-      DEFAULTS.strictMimeMatch,
-    ),
-    strictExtensionMatch: readOptionalBoolean(
-      policy.strictExtensionMatch,
-      "strictExtensionMatch",
-      DEFAULTS.strictExtensionMatch,
-    ),
-    filename: Object.freeze({
-      blockDoubleExtensions: readOptionalBoolean(
-        filenameSection["blockDoubleExtensions"],
-        "filename.blockDoubleExtensions",
-        DEFAULTS.filename.blockDoubleExtensions,
-      ),
-      maxLength: readOptionalPositiveNumber(
-        filenameSection["maxLength"],
-        "filename.maxLength",
-        DEFAULTS.filename.maxLength,
-        true,
-      ),
-    }),
-    image: Object.freeze({
-      maxWidth: readOptionalPositiveNumber(
-        imageSection["maxWidth"],
-        "image.maxWidth",
-        DEFAULTS.image.maxWidth,
-      ),
-      maxHeight: readOptionalPositiveNumber(
-        imageSection["maxHeight"],
-        "image.maxHeight",
-        DEFAULTS.image.maxHeight,
-      ),
-      maxPixels: readOptionalPositiveNumber(
-        imageSection["maxPixels"],
-        "image.maxPixels",
-        DEFAULTS.image.maxPixels,
-      ),
-      rejectTrailingData: readOptionalBoolean(
-        imageSection["rejectTrailingData"],
-        "image.rejectTrailingData",
-        DEFAULTS.image.rejectTrailingData,
-      ),
-    }),
-    zip: Object.freeze({
-      maxEntries: readOptionalPositiveNumber(
-        zipSection["maxEntries"],
-        "zip.maxEntries",
-        DEFAULTS.zip.maxEntries,
-        true,
-      ),
-      maxUncompressedBytes: readOptionalPositiveNumber(
-        zipSection["maxUncompressedBytes"],
-        "zip.maxUncompressedBytes",
-        DEFAULTS.zip.maxUncompressedBytes,
-      ),
-      maxCompressionRatio: readOptionalPositiveNumber(
-        zipSection["maxCompressionRatio"],
-        "zip.maxCompressionRatio",
-        DEFAULTS.zip.maxCompressionRatio,
-      ),
-      blockPathTraversal: readOptionalBoolean(
-        zipSection["blockPathTraversal"],
-        "zip.blockPathTraversal",
-        DEFAULTS.zip.blockPathTraversal,
-      ),
-      blockEncrypted: readOptionalBoolean(
-        zipSection["blockEncrypted"],
-        "zip.blockEncrypted",
-        DEFAULTS.zip.blockEncrypted,
-      ),
-      blockNestedArchives: readOptionalBoolean(
-        zipSection["blockNestedArchives"],
-        "zip.blockNestedArchives",
-        DEFAULTS.zip.blockNestedArchives,
-      ),
-    }),
-    svg: Object.freeze({
-      rejectActiveContent: readOptionalBoolean(
-        svgSection["rejectActiveContent"],
-        "svg.rejectActiveContent",
-        DEFAULTS.svg.rejectActiveContent,
-      ),
-      rejectExternalReferences: readOptionalBoolean(
-        svgSection["rejectExternalReferences"],
-        "svg.rejectExternalReferences",
-        DEFAULTS.svg.rejectExternalReferences,
-      ),
-      rejectDtd: readOptionalBoolean(
-        svgSection["rejectDtd"],
-        "svg.rejectDtd",
-        DEFAULTS.svg.rejectDtd,
-      ),
-    }),
-    pdf: Object.freeze({
-      rejectActiveContent: readOptionalBoolean(
-        pdfSection["rejectActiveContent"],
-        "pdf.rejectActiveContent",
-        DEFAULTS.pdf.rejectActiveContent,
-      ),
-    }),
-  });
-}
-
-// ---------------------------------------------------------------------------
-// Pipeline helpers
-// ---------------------------------------------------------------------------
+const MIME_ALIASES: ReadonlyMap<string, AllowedMime> = new Map<string, AllowedMime>([
+  ["image/jpg", "image/jpeg"],
+  ["image/pjpeg", "image/jpeg"],
+  ["application/x-zip-compressed", "application/zip"],
+  ["application/x-zip", "application/zip"],
+]);
 
 /**
  * Construct a {@link GuardRejection} verdict omitting undefined optional properties.
@@ -321,10 +100,7 @@ function checkSizeLimits(size: number, policy: ResolvedPolicy): GuardRejection |
       "FILE_TOO_SMALL",
       `File is smaller than ${policy.minBytes} bytes`,
       undefined,
-      {
-        size,
-        minBytes: policy.minBytes,
-      },
+      { size, minBytes: policy.minBytes },
     );
   }
   if (size > policy.maxBytes) {
@@ -335,17 +111,6 @@ function checkSizeLimits(size: number, policy: ResolvedPolicy): GuardRejection |
   }
   return undefined;
 }
-
-/**
- * Well-known non-canonical MIME aliases normalized before strict MIME comparison.
- * A `Map` so untrusted keys such as `"__proto__"` or `"constructor"` never resolve to prototype members.
- */
-const MIME_ALIASES: ReadonlyMap<string, AllowedMime> = new Map<string, AllowedMime>([
-  ["image/jpg", "image/jpeg"],
-  ["image/pjpeg", "image/jpeg"],
-  ["application/x-zip-compressed", "application/zip"],
-  ["application/x-zip", "application/zip"],
-]);
 
 /**
  * Normalize a declared MIME string by stripping `;params`, trimming, lowercasing, and mapping aliases.
@@ -359,6 +124,71 @@ export function normalizeMime(value: string): string {
     .trim()
     .toLowerCase();
   return MIME_ALIASES.get(baseMime) ?? baseMime;
+}
+
+/**
+ * Enforce `strictMimeMatch` between an untrusted declared MIME and the detected MIME type.
+ *
+ * @param declaredMime - Untrusted declared MIME value from upload context.
+ * @param detectedMime - Sniffed MIME type from magic bytes.
+ * @param policy - Resolved guard policy.
+ * @returns A `MIME_MISMATCH` rejection when inconsistent, otherwise `undefined`.
+ */
+function checkDeclaredMime(
+  declaredMime: unknown,
+  detectedMime: AllowedMime,
+  policy: ResolvedPolicy,
+): GuardRejection | undefined {
+  if (!policy.strictMimeMatch || declaredMime === undefined) return undefined;
+  if (typeof declaredMime !== "string") {
+    return createRejection("MIME_MISMATCH", "Declared MIME type must be a string", detectedMime);
+  }
+  const normalized = normalizeMime(declaredMime);
+  if (declaredMime.trim() !== "" && normalized !== detectedMime) {
+    return createRejection(
+      "MIME_MISMATCH",
+      `Declared MIME type ${normalized} does not match detected ${detectedMime}`,
+      detectedMime,
+      { declaredMime: normalized },
+    );
+  }
+  return undefined;
+}
+
+/**
+ * Resolve the canonical output extension and enforce `strictExtensionMatch`.
+ *
+ * @param filenameExtension - Lowercased extension extracted from `context.filename`.
+ * @param detectedMime - Sniffed MIME type.
+ * @param canonicalExtensions - Canonical extensions registered for `detectedMime`.
+ * @param policy - Resolved guard policy.
+ * @returns Either `{ extension }` or `{ rejection }`.
+ */
+function resolveExtension(
+  filenameExtension: string | undefined,
+  detectedMime: AllowedMime,
+  canonicalExtensions: readonly string[],
+  policy: ResolvedPolicy,
+): { extension: string; rejection?: undefined } | { rejection: GuardRejection } {
+  if (
+    policy.strictExtensionMatch &&
+    filenameExtension !== undefined &&
+    !canonicalExtensions.includes(filenameExtension)
+  ) {
+    return {
+      rejection: createRejection(
+        "EXTENSION_MISMATCH",
+        `File extension .${filenameExtension} does not match detected ${detectedMime}`,
+        detectedMime,
+        { extension: filenameExtension, expected: [...canonicalExtensions] },
+      ),
+    };
+  }
+  const extension =
+    filenameExtension !== undefined && canonicalExtensions.includes(filenameExtension)
+      ? filenameExtension
+      : (canonicalExtensions[0] as string);
+  return { extension };
 }
 
 /**
@@ -382,7 +212,6 @@ function runInspector(
         ? { ok: false, code: "MALFORMED_FILE", message: error.message }
         : { ok: false, code: "MALFORMED_FILE", message: error.message, details: error.details };
     }
-    // Any unexpected failure on untrusted input fails closed.
     return {
       ok: false,
       code: "MALFORMED_FILE",
@@ -410,12 +239,10 @@ function inspectBytes(
     throw new TypeError("inspect: bytes must be a Uint8Array (or Node Buffer)");
   }
 
-  // Stage 2: Byte size gate
   const size = bytes.byteLength;
   const sizeRejection = checkSizeLimits(size, policy);
   if (sizeRejection) return sizeRejection;
 
-  // Stage 3: Filename hygiene
   let safeFilename: string | undefined;
   let filenameExtension: string | undefined;
   if (context?.filename !== undefined) {
@@ -432,13 +259,16 @@ function inspectBytes(
     filenameExtension = filenameCheck.extension;
   }
 
-  // Stage 4: Magic-byte sniffing
   const detectedMime = sniff(bytes);
   if (detectedMime === undefined) {
-    return createRejection("UNSUPPORTED_TYPE", "File type is not recognised or not supported");
+    const suspected = detectSuspectedType(bytes);
+    return createRejection(
+      "UNSUPPORTED_TYPE",
+      "File type is not recognised or not supported",
+      undefined,
+      suspected !== undefined ? { suspected } : undefined,
+    );
   }
-
-  // Stage 5: Allowlist, declared MIME, and extension consistency
   if (!policy.allow.has(detectedMime)) {
     return createRejection(
       "DISALLOWED_MIME",
@@ -447,26 +277,9 @@ function inspectBytes(
     );
   }
 
-  const declaredMime = context?.declaredMime;
-  if (policy.strictMimeMatch && declaredMime !== undefined) {
-    if (typeof declaredMime !== "string") {
-      return createRejection("MIME_MISMATCH", "Declared MIME type must be a string", detectedMime);
-    }
-    const normalizedDeclaredMime = normalizeMime(declaredMime);
-    // An empty declaration means "not declared"; a non-empty one with no base type
-    // (e.g. "; charset=utf-8") is a mismatch.
-    const declaresNothing = declaredMime.trim() === "";
-    if (!declaresNothing && normalizedDeclaredMime !== detectedMime) {
-      return createRejection(
-        "MIME_MISMATCH",
-        `Declared MIME type ${normalizedDeclaredMime} does not match detected ${detectedMime}`,
-        detectedMime,
-        { declaredMime: normalizedDeclaredMime },
-      );
-    }
-  }
+  const mimeRejection = checkDeclaredMime(context?.declaredMime, detectedMime, policy);
+  if (mimeRejection !== undefined) return mimeRejection;
 
-  // Own-property lookup only; a missing entry fails closed.
   const canonicalExtensions = Object.hasOwn(MIME_EXTENSIONS, detectedMime)
     ? MIME_EXTENSIONS[detectedMime]
     : undefined;
@@ -478,20 +291,10 @@ function inspectBytes(
       detectedMime,
     );
   }
-  if (
-    policy.strictExtensionMatch &&
-    filenameExtension !== undefined &&
-    !canonicalExtensions.includes(filenameExtension)
-  ) {
-    return createRejection(
-      "EXTENSION_MISMATCH",
-      `File extension .${filenameExtension} does not match detected ${detectedMime}`,
-      detectedMime,
-      { extension: filenameExtension, expected: [...canonicalExtensions] },
-    );
-  }
 
-  // Stage 6: Format inspector
+  const extResult = resolveExtension(filenameExtension, detectedMime, canonicalExtensions, policy);
+  if (extResult.rejection !== undefined) return extResult.rejection;
+
   const inspectorResult = runInspector(inspector, bytes, policy);
   if (!inspectorResult.ok) {
     return createRejection(
@@ -502,15 +305,10 @@ function inspectBytes(
     );
   }
 
-  const extension =
-    filenameExtension !== undefined && canonicalExtensions.includes(filenameExtension)
-      ? filenameExtension
-      : (canonicalExtensions[0] as string);
-
   const verdict: GuardAcceptance = {
     ok: true,
     detectedMime,
-    extension,
+    extension: extResult.extension,
     size,
     meta: inspectorResult.meta,
     warnings: inspectorResult.warnings ?? [],
@@ -518,10 +316,6 @@ function inspectBytes(
   if (safeFilename !== undefined) verdict.safeFilename = safeFilename;
   return verdict;
 }
-
-// ---------------------------------------------------------------------------
-// Blob handling
-// ---------------------------------------------------------------------------
 
 /**
  * Verify that an unknown value satisfies the minimal `Blob` contract used by `inspectBlob`.
@@ -578,19 +372,13 @@ async function inspectBlobInternal(
   policy: ResolvedPolicy,
 ): Promise<GuardVerdict> {
   assertBlobLike(blob);
-  // Stage 1: Pre-read size check so oversized blobs are never allocated into memory.
   const sizeRejection = checkSizeLimits(blob.size, policy);
   if (sizeRejection) return sizeRejection;
 
   const effectiveContext = contextFromBlob(blob, context);
   const buffer = await blob.arrayBuffer();
-  // inspectBytes re-applies the byte size gate, so a lying `size` cannot bypass limits.
   return inspectBytes(new Uint8Array(buffer), effectiveContext, policy);
 }
-
-// ---------------------------------------------------------------------------
-// Public factory
-// ---------------------------------------------------------------------------
 
 /**
  * Create an immutable, reusable upload validator configured with `policy`.

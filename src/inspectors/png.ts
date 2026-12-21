@@ -71,6 +71,39 @@ function isChunkTypeByte(byte: number): boolean {
 }
 
 /**
+ * Validate an APNG `fcTL` frame-control chunk's length and pixel dimensions.
+ *
+ * @param view - Bounds-scoped `DataView` over the PNG buffer.
+ * @param offset - Chunk start offset (for error details).
+ * @param chunkDataLength - Declared payload length of the `fcTL` chunk.
+ * @param policy - Resolved guard policy enforcing frame dimension caps.
+ * @returns Frame pixel count or a dimension/pixel-flood rejection.
+ * @throws {MalformedError} If the chunk length is not 26 bytes or dimensions exceed `2^31 - 1`.
+ */
+function inspectApngFctlChunk(
+  view: DataView,
+  offset: number,
+  chunkDataLength: number,
+  policy: ResolvedPolicy,
+): { framePixels: number; rejection?: Extract<InspectorResult, { ok: false }> } {
+  if (chunkDataLength !== APNG_FCTL_DATA_LENGTH) {
+    throw new MalformedError("APNG fcTL chunk must be 26 bytes", {
+      offset,
+      length: chunkDataLength,
+    });
+  }
+  const chunkDataOffset = offset + PNG_CHUNK_HEADER_SIZE;
+  const frameWidth = readUint32BE(view, chunkDataOffset + APNG_FCTL_WIDTH_OFFSET);
+  const frameHeight = readUint32BE(view, chunkDataOffset + APNG_FCTL_HEIGHT_OFFSET);
+  if (frameWidth > MAX_CHUNK_LENGTH || frameHeight > MAX_CHUNK_LENGTH) {
+    throw new MalformedError("APNG frame dimensions exceed 2^31 - 1", { frameWidth, frameHeight });
+  }
+  const frameCheck = checkDimensions(frameWidth, frameHeight, policy, "APNG frame");
+  if (!frameCheck.ok) return { framePixels: 0, rejection: frameCheck };
+  return { framePixels: frameWidth * frameHeight };
+}
+
+/**
  * Validate a PNG file's signature, `IHDR` header, dimensions, APNG `fcTL` frame sizes
  * (per-frame and cumulative), and bounded chunk stream through `IEND`.
  *
@@ -83,9 +116,7 @@ export function inspectPng(bytes: Uint8Array, policy: ResolvedPolicy): Inspector
   const view = createSafeDataView(bytes);
   const size = bytes.byteLength;
 
-  if (!matchBytes(bytes, 0, PNG_SIGNATURE)) {
-    throw new MalformedError("Invalid PNG signature");
-  }
+  if (!matchBytes(bytes, 0, PNG_SIGNATURE)) throw new MalformedError("Invalid PNG signature");
   ensureBounds(size, PNG_SIGNATURE_LENGTH, PNG_IHDR_CHUNK_TOTAL_SIZE, "PNG IHDR chunk");
   if (
     readUint32BE(view, PNG_SIGNATURE_LENGTH) !== PNG_IHDR_DATA_LENGTH ||
@@ -102,7 +133,6 @@ export function inspectPng(bytes: Uint8Array, policy: ResolvedPolicy): Inspector
   const dimensionCheck = checkDimensions(width, height, policy, "PNG");
   if (!dimensionCheck.ok) return dimensionCheck;
 
-  // Bounded chunk walk starting at the IHDR chunk.
   const loop = new LoopGuard(PNG_MAX_CHUNKS, "PNG chunk");
   let offset = PNG_SIGNATURE_LENGTH;
   let sawIdat = false;
@@ -115,12 +145,8 @@ export function inspectPng(bytes: Uint8Array, policy: ResolvedPolicy): Inspector
     if (chunkDataLength > MAX_CHUNK_LENGTH) {
       throw new MalformedError("PNG chunk length overflow", { offset, length: chunkDataLength });
     }
-    for (
-      let typeByteIndex = PNG_CHUNK_TYPE_START;
-      typeByteIndex < PNG_CHUNK_TYPE_END;
-      typeByteIndex++
-    ) {
-      if (!isChunkTypeByte(bytes[offset + typeByteIndex] as number)) {
+    for (let i = PNG_CHUNK_TYPE_START; i < PNG_CHUNK_TYPE_END; i++) {
+      if (!isChunkTypeByte(bytes[offset + i] as number)) {
         throw new MalformedError("Invalid PNG chunk type", { offset });
       }
     }
@@ -135,34 +161,17 @@ export function inspectPng(bytes: Uint8Array, policy: ResolvedPolicy): Inspector
     }
     if (matchAscii(bytes, offset + PNG_CHUNK_TYPE_START, "IDAT")) sawIdat = true;
     if (matchAscii(bytes, offset + PNG_CHUNK_TYPE_START, "fcTL")) {
-      if (chunkDataLength !== APNG_FCTL_DATA_LENGTH) {
-        throw new MalformedError("APNG fcTL chunk must be 26 bytes", {
-          offset,
-          length: chunkDataLength,
-        });
-      }
-      const chunkDataOffset = offset + PNG_CHUNK_HEADER_SIZE;
-      const frameWidth = readUint32BE(view, chunkDataOffset + APNG_FCTL_WIDTH_OFFSET);
-      const frameHeight = readUint32BE(view, chunkDataOffset + APNG_FCTL_HEIGHT_OFFSET);
-      if (frameWidth > MAX_CHUNK_LENGTH || frameHeight > MAX_CHUNK_LENGTH) {
-        throw new MalformedError("APNG frame dimensions exceed 2^31 - 1", {
-          frameWidth,
-          frameHeight,
-        });
-      }
-      const frameCheck = checkDimensions(frameWidth, frameHeight, policy, "APNG frame");
-      if (!frameCheck.ok) return frameCheck;
-      totalFramePixels += frameWidth * frameHeight;
+      const fctl = inspectApngFctlChunk(view, offset, chunkDataLength, policy);
+      if (fctl.rejection !== undefined) return fctl.rejection;
+      totalFramePixels += fctl.framePixels;
       const cumulativeRejection = checkCumulativePixels(totalFramePixels, policy, "APNG");
       if (cumulativeRejection !== undefined) return cumulativeRejection;
     }
 
     loop.step(offset, nextChunkOffset);
-
     if (matchAscii(bytes, offset + PNG_CHUNK_TYPE_START, "IEND")) {
-      if (chunkDataLength !== 0) {
+      if (chunkDataLength !== 0)
         throw new MalformedError("PNG IEND chunk must be empty", { offset });
-      }
       iendEndOffset = nextChunkOffset;
       break;
     }
@@ -171,6 +180,5 @@ export function inspectPng(bytes: Uint8Array, policy: ResolvedPolicy): Inspector
 
   if (iendEndOffset < 0) throw new MalformedError("PNG is missing IEND chunk");
   if (!sawIdat) throw new MalformedError("PNG has no IDAT chunk");
-
   return finishWithTrailing(dimensionCheck.meta, iendEndOffset, size, policy, "PNG IEND");
 }

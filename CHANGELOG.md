@@ -4,6 +4,29 @@ All notable changes to `blobguard` are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-12-21
+
+### Added
+
+- **Disguised-upload hints on `UNSUPPORTED_TYPE`:** High-signal signatures (`"php"`, `"html"`, `"script"`, `"pe-executable"`, `"elf-executable"`) are now attached to `verdict.details.suspected` to improve rejection logs and user messages.
+- **Reproducible benchmark suite:** Added `npm run bench` (`scripts/bench.mjs`) measuring throughput across minimal and multi-megabyte PNG, JPEG, WebP, GIF, PDF, SVG, and ZIP fixtures (asserting `ok: true` on each fixture).
+- **Automated maintainability checks:** Added `CHECK_6_MAINTAINABILITY` to `npm run verify` enforcing `<= 500` lines per `src/` code file (excluding `src/types.ts`) and `<= 90` lines per top-level function.
+
+### Changed
+
+- **Maintainability refactor (zero API changes):** Split `src/inspectors/svg.ts` into `src/inspectors/svg/{entities,uri,css,attributes}.ts`, split `src/inspectors/zip.ts` into `src/inspectors/zip/{names,local}.ts`, extracted policy validation into `src/policy.ts`, and extracted focused helpers across `gif.ts`, `png.ts`, `webp.ts`, and `pdf.ts`.
+- **Documentation & caveats:** Rewrote `ROADMAP.md` and clarified in `README.md` and TSDoc (`ZipPolicy`, `GuardRejection.details`) that ZIP bomb limits inspect declared header sizes and that raster metadata should be re-encoded (e.g. with `sharp`).
+
+### Fixed
+
+- **GIF polyglot rejection code:** Truncated or disguised headers like `GIF89a;<?php ... ?>` now fail with `MALFORMED_FILE` instead of `IMAGE_PIXEL_FLOOD` by deferring dimension/pixel checks until a valid image descriptor and `0x3B` trailer are parsed.
+
+### Performance
+
+- **SVG:** Switched `decodeEntities` to `indexOf("&")` with lazy slice flushing, added CSS fast paths, and removed per-attribute closure allocation and unnecessary entity decoding in `checkAttribute`.
+- **PDF:** Replaced the byte-by-byte loop with `bytes.indexOf(0x2F)` plus a derived `DANGEROUS_FIRST_BYTES` lookup table (~4.4× faster on a 5 MB binary PDF stream).
+- **JPEG:** Replaced the byte-by-byte loop in `skipEntropyData` with native `bytes.indexOf(0xFF)` (~2.6× faster on a 5 MB entropy scan).
+
 ## [0.2.0] - 2026-12-21
 
 Stricter defaults: some uploads that 0.1.x accepted are now rejected (listed under **Changed**).
