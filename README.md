@@ -5,6 +5,7 @@
 [![Docs](https://img.shields.io/badge/docs-GitHub%20Pages-881351)](https://szwedzik.github.io/blobguard-docs/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](./package.json)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/18469/badge)](https://www.bestpractices.dev/projects/18469)
 
 Zero-dependency, universal TypeScript pre-flight security validator for untrusted file uploads. Inspects raw bytes (`Uint8Array`, Node `Buffer`, Web `Blob`/`File`, or disk paths) in sub-millisecond time **before** files reach image decoders (`sharp`), archive extractors, PDF renderers, or object storage.
 

@@ -28,6 +28,9 @@ npm run verify          # bundle isolation, TSDoc and ESM/CJS load checks
   no backtracking regexes run on untrusted input.
 - **Readable code.** Full JSDoc (`@param`, `@returns`, `@throws`) on every function, named
   constants instead of magic numbers, descriptive names.
+- **Tests with every change.** New functionality and every bug fix come with tests in `test/`
+  that fail without the change. CI runs the whole suite, including the property-based fuzz tests
+  in `test/fuzz.test.ts`, on every push and pull request.
 - **Synthetic fixtures only.** Test inputs are built byte-by-byte in `test/fixtures.ts`. Never
   commit real malware, real exploit samples or large binaries.
 

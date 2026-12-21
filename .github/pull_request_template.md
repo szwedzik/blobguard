@@ -22,7 +22,7 @@ Describe the threat and how it is handled. Write "None" if nothing applies. -->
 <!-- Every box must be ticked; the "PR title & template" check fails otherwise. -->
 
 - [ ] `npm run typecheck`, `npm test`, `npm run format:check`, `npm run build` and `npm run verify` pass locally
-- [ ] Security-relevant changes have regression tests using synthetic fixtures from `test/fixtures.ts` (no real malware or large binaries)
+- [ ] New functionality and bug fixes have tests using synthetic fixtures from `test/fixtures.ts` (no real malware or large binaries)
 - [ ] No runtime dependencies added, and nothing reachable from `src/index.ts` imports `node:*` or uses `Buffer`
 - [ ] New parser loops use `LoopGuard`, and no backtracking regexes run on untrusted input
 - [ ] Public behavior changes are reflected in `README.md` and the docs site (`blobguard-docs`), or there are none
