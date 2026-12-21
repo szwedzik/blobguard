@@ -273,7 +273,15 @@ describe("pooled Buffer / subarray safety", () => {
     expect(sub.byteOffset).toBe(17);
     expect(sniff(sub)).toBe("image/png");
     const v = guardWith().inspect(sub, { filename: "pooled.png", declaredMime: "image/png" });
-    expect(reachedInspector(v, "image/png")).toBe(true);
+    expect(v).toEqual({
+      ok: true,
+      detectedMime: "image/png",
+      extension: "png",
+      size: makePng().length,
+      safeFilename: "pooled.png",
+      meta: { width: 1, height: 1, pixels: 1 },
+      warnings: [],
+    });
   });
 
   it("sniffs a PNG copied into a pooled Node Buffer", () => {
@@ -281,7 +289,7 @@ describe("pooled Buffer / subarray safety", () => {
     // Buffer.from() for small inputs slices from the shared 8 KiB pool.
     const pooled = Buffer.concat([Buffer.alloc(3, 0x00), Buffer.from(png)]).subarray(3);
     expect(pooled.byteOffset).toBeGreaterThan(0);
-    expect(reachedInspector(guardWith().inspect(pooled), "image/png")).toBe(true);
+    expect(guardWith().inspect(pooled)).toMatchObject({ ok: true, meta: { width: 1, height: 1 } });
   });
 
   it("does not see bytes outside the view (prefix junk must not count)", () => {
@@ -329,7 +337,7 @@ describe("inspectBlob", () => {
     const spy = vi.spyOn(blob, "arrayBuffer");
     const v = await guardWith().inspectBlob(blob);
     expect(spy).toHaveBeenCalledOnce();
-    expect(reachedInspector(v, "image/png")).toBe(true);
+    expect(v).toMatchObject({ ok: true, detectedMime: "image/png", meta: { width: 1, height: 1 } });
   });
 
   it("defaults filename to File.name and declaredMime to File.type", async () => {
@@ -346,7 +354,7 @@ describe("inspectBlob", () => {
   it("lets an explicit context override File.name / File.type", async () => {
     const file = new File([makePng()], "../evil.png", { type: "image/gif" });
     const v = await guardWith().inspectBlob(file, { filename: "fine.png", declaredMime: "image/png" });
-    expect(reachedInspector(v, "image/png")).toBe(true);
+    expect(v).toMatchObject({ ok: true, safeFilename: "fine.png" });
   });
 
   it("rejects non-Blob input with a TypeError", async () => {
