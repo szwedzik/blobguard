@@ -157,7 +157,9 @@ jobs:
           fi
 
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --title "$TAG" --generate-notes
+            PREV_TAG="$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || echo "")"
+            node scripts/release-notes.mjs "$VERSION" "$PREV_TAG" > /tmp/release-notes.md
+            gh release create "$TAG" --title "$TAG" --notes-file /tmp/release-notes.md
           else
             echo "GitHub Release ${TAG} already exists; skipping."
           fi

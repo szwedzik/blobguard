@@ -4,6 +4,15 @@ All notable changes to `blobguard` are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.1] - 2026-12-21
+
+### Added
+
+- **Rich IDE hover & TSDoc context:** Added 16 clickable `@see` documentation links across `AllowedMime`, `RejectionCode`, `GuardPolicy`, all 5 sub-policies, `GuardVerdict`, `GuardAcceptance`, `GuardRejection`, `UploadGuard`, `createGuard`, and `inspectFilePath`.
+- **`verdict.ok` narrowing docs & examples:** Added grouped `RejectionCode` summaries, explicit `ok` discriminant narrowing documentation on `GuardAcceptance` / `GuardRejection`, and copy-pasteable `if (verdict.ok)` examples on `GuardVerdict`, `inspect`, `inspectBlob`, `createGuard`, and `inspectFilePath`.
+- **Legacy TypeScript resolution fallback:** Added `typesVersions` mapping for `blobguard/node` so older `moduleResolution: "node"` (`node10`) projects resolve types cleanly.
+- **Automated release pipeline:** Configured merge-to-`main` publishing via npm OIDC Trusted Publishing with Sigstore provenance attestation.
+
 ## [0.1.0] - 2026-12-21
 
 Initial public release of `blobguard` — a zero-dependency, universal TypeScript pre-flight security validator for untrusted file uploads.
