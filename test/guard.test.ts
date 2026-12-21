@@ -30,24 +30,9 @@ const ALL: AllowedMime[] = [
 const guardWith = (overrides: Partial<GuardPolicy> = {}) =>
   createGuard({ maxBytes: 1024 * 1024, allow: ALL, ...overrides });
 
-/** Rejection codes produced by pipeline stages 1–5 (before the format inspector). */
-const PREFLIGHT_CODES = new Set([
-  "EMPTY_FILE",
-  "FILE_TOO_LARGE",
-  "FILE_TOO_SMALL",
-  "UNSUPPORTED_TYPE",
-  "DISALLOWED_MIME",
-  "MIME_MISMATCH",
-  "EXTENSION_MISMATCH",
-  "UNSAFE_FILENAME",
-]);
-
-/** True if the verdict got past every pre-inspector stage for the given MIME. */
+/** True if the verdict succeeded for the expected MIME. */
 function reachedInspector(v: GuardVerdict, mime: AllowedMime): boolean {
-  if (v.ok) return v.detectedMime === mime;
-  if (v.detectedMime !== mime) return false;
-  if (v.code === "UNSUPPORTED_TYPE") return v.message.startsWith("No inspector");
-  return !PREFLIGHT_CODES.has(v.code);
+  return v.ok && v.detectedMime === mime;
 }
 
 const codeOf = (v: GuardVerdict) => (v.ok ? "OK" : v.code);
@@ -362,5 +347,28 @@ describe("inspectBlob", () => {
     await expect(
       guardWith().inspectBlob({ size: -1, arrayBuffer: async () => new ArrayBuffer(0) } as unknown as Blob),
     ).rejects.toThrow(TypeError);
+  });
+});
+
+describe("all 7 supported formats — end-to-end acceptance & meta", () => {
+  it.each([
+    ["PNG", makePng({ width: 4, height: 3 }), "photo.png", "image/png", "png", { width: 4, height: 3, pixels: 12 }],
+    ["JPEG", makeJpeg({ width: 8, height: 6 }), "photo.jpeg", "image/jpeg", "jpeg", { width: 8, height: 6, pixels: 48 }],
+    ["WebP", makeWebpVp8L({ width: 5, height: 5 }), "img.webp", "image/webp", "webp", { width: 5, height: 5, pixels: 25 }],
+    ["GIF", makeGif({ width: 2, height: 7 }), "anim.gif", "image/gif", "gif", { width: 2, height: 7, pixels: 14 }],
+    ["ZIP", makeZip([{ name: "hello.txt", data: utf8("world") }]), "bundle.zip", "application/zip", "zip", { zipEntries: 1, zipUncompressedBytes: 5 }],
+    ["SVG", makeSvg(), "icon.svg", "image/svg+xml", "svg", {}],
+    ["PDF", makePdf(), "report.pdf", "application/pdf", "pdf", {}],
+  ] as const)("accepts valid %s and returns accurate meta", (_label, bytes, filename, mime, ext, meta) => {
+    const v = guardWith().inspect(bytes, { filename, declaredMime: mime });
+    expect(v).toEqual({
+      ok: true,
+      detectedMime: mime,
+      extension: ext,
+      size: bytes.length,
+      safeFilename: filename,
+      meta,
+      warnings: [],
+    });
   });
 });

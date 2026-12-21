@@ -16,8 +16,11 @@ import { MalformedError } from "./bytes.js";
 import { checkFilename } from "./filename.js";
 import { inspectGif } from "./inspectors/gif.js";
 import { inspectJpeg } from "./inspectors/jpeg.js";
+import { inspectPdf } from "./inspectors/pdf.js";
 import { inspectPng } from "./inspectors/png.js";
+import { inspectSvg } from "./inspectors/svg.js";
 import { inspectWebp } from "./inspectors/webp.js";
+import { inspectZip } from "./inspectors/zip.js";
 import { sniff } from "./sniff.js";
 import {
   ALL_MIMES,
@@ -40,12 +43,17 @@ import {
  * Format inspectors, keyed by detected MIME. A detected type without an
  * inspector is rejected (fail closed).
  */
-const INSPECTORS: Readonly<Partial<Record<AllowedMime, Inspector>>> = Object.freeze({
+const INSPECTORS: Readonly<RowInspectors> = Object.freeze({
   "image/png": inspectPng,
   "image/jpeg": inspectJpeg,
   "image/webp": inspectWebp,
   "image/gif": inspectGif,
+  "application/zip": inspectZip,
+  "image/svg+xml": inspectSvg,
+  "application/pdf": inspectPdf,
 });
+
+type RowInspectors = Record<AllowedMime, Inspector>;
 
 // ---------------------------------------------------------------------------
 // Policy validation
