@@ -71,6 +71,7 @@
     "build": "tsdown --config-loader native",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.universal.json --noEmit",
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage --coverage.include=src/** --coverage.reporter=text-summary --coverage.thresholds.statements=90 --coverage.thresholds.branches=80",
     "verify": "node scripts/verify-dist.mjs",
     "prepublishOnly": "npm run typecheck && npm test && npm run build && npm run verify",
     "format": "prettier --write .",
@@ -79,6 +80,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "@vitest/coverage-v8": "^5.1.2",
     "fast-check": "4.11.0",
     "prettier": "^3.10.3",
     "tsdown": "^0.23.11",

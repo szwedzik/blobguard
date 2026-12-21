@@ -7,6 +7,11 @@
 | `0.2.x` | Yes       |
 | `< 0.2` | No        |
 
+Security fixes are released as a new patch version of the latest supported line. To update, run
+`npm install blobguard@latest` (or bump the version range in your `package.json`); breaking
+changes are only made in a new minor version while blobguard is `0.x`, and are listed in
+[CHANGELOG.md](./CHANGELOG.md).
+
 ## Reporting a Vulnerability
 
 Please do **not** open a public GitHub issue for security vulnerabilities.
@@ -22,6 +27,34 @@ Please include:
 3. The `blobguard` version, runtime (Node/Bun/Deno/Workers/browser), and `GuardPolicy` configuration used.
 
 You can expect an initial acknowledgment within 72 hours, followed by triage and a coordinated fix/release timeline once confirmed.
+
+## Response Process
+
+1. **Acknowledge** the report within 72 hours.
+2. **Triage** it: reproduce with the supplied bytes, confirm impact and severity, and agree on a
+   disclosure date with the reporter (normally within 90 days).
+3. **Fix** it privately in the GitHub Security Advisory, with a regression test built from synthetic
+   fixtures.
+4. **Release** a patch version and publish the advisory, requesting a CVE when the issue affects
+   users. The release notes list the fix under `Security`.
+5. **Credit** the reporter in the advisory and the release notes, unless they ask to stay
+   anonymous.
+
+## Verifying Releases
+
+Every release is built and published by the GitHub Actions
+[release workflow](./.github/workflows/release.yml) with npm Trusted Publishing, and carries a
+signed [npm provenance](https://docs.npmjs.com/generating-provenance-statements) attestation
+(Sigstore) that links the package to the exact commit and workflow run that built it. To verify an
+installed copy:
+
+```sh
+npm audit signatures
+```
+
+This checks the npm registry signature and the provenance attestation of every installed package,
+including `blobguard`. The npm package page also shows the provenance details, and each release has
+a protected `vX.Y.Z` git tag and a GitHub Release.
 
 ## Scope
 

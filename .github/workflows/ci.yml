@@ -40,8 +40,9 @@ jobs:
       - name: Typecheck (full + universal)
         run: npm run typecheck
 
-      - name: Run unit & type tests
-        run: npm test
+      # Fails below 90% statement / 80% branch coverage (OpenSSF Best Practices silver/gold).
+      - name: Run unit & type tests with coverage
+        run: npm run test:coverage
 
       - name: Build dual ESM/CJS bundles & declarations
         run: npm run build

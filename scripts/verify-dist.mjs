@@ -18,6 +18,7 @@ const allowedDev = new Set([
   "@types/node",
   "prettier",
   "fast-check",
+  "@vitest/coverage-v8",
 ]);
 for (const k of Object.keys(pkg.devDependencies ?? {})) {
   if (!allowedDev.has(k)) throw new Error("Disallowed devDependency: " + k);
