@@ -35,5 +35,5 @@ We consider the following in-scope security issues for `blobguard`:
 ## Out of Scope
 
 - General malware/virus detection (signatures inside arbitrary file payloads).
-- Active PDF tokens compressed inside `/ObjStm` streams (v0.1 does not perform zlib decompression; see [README.md](./README.md#non-goals)).
+- Active PDF tokens compressed inside `/ObjStm` streams (`blobguard` does not perform zlib decompression; see [README.md](./README.md#non-goals--defense-in-depth)).
 - Downstream decoder bugs, XSS when serving untrusted files from the same origin, or insecure archive extraction when `blobguard` policies are weakened or bypassed by the caller.
