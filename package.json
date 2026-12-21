@@ -5,7 +5,7 @@
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
-  "homepage": "https://szwedzik.github.io/blobguard/",
+  "homepage": "https://szwedzik.github.io/blobguard-docs/",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/szwedzik/blobguard.git"

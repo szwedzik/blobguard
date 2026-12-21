@@ -1,13 +1,13 @@
 # blobguard
 
 [![CI](https://github.com/szwedzik/blobguard/actions/workflows/ci.yml/badge.svg)](https://github.com/szwedzik/blobguard/actions/workflows/ci.yml)
-[![Docs](https://img.shields.io/badge/docs-GitHub%20Pages-881351)](https://szwedzik.github.io/blobguard/)
+[![Docs](https://img.shields.io/badge/docs-GitHub%20Pages-881351)](https://szwedzik.github.io/blobguard-docs/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](./package.json)
 
 Zero-dependency, universal TypeScript pre-flight security validator for untrusted file uploads. Inspects raw bytes (`Uint8Array`, Node `Buffer`, Web `Blob`/`File`, or disk paths) in sub-millisecond time **before** files reach image decoders (`sharp`), archive extractors, PDF renderers, or object storage.
 
-**[Interactive Documentation & Live Browser Playground →](https://szwedzik.github.io/blobguard/)**
+**[Interactive Documentation & Live Browser Playground →](https://szwedzik.github.io/blobguard-docs/)**
 
 ---
 
@@ -288,7 +288,7 @@ interface GuardRejection {
 
 ## Documentation & Project Links
 
-- [Interactive Docs & Live Playground](https://szwedzik.github.io/blobguard/)
+- [Interactive Docs & Live Playground](https://szwedzik.github.io/blobguard-docs/)
 - [Security Policy (`SECURITY.md`)](./SECURITY.md)
 - [Changelog (`CHANGELOG.md`)](./CHANGELOG.md)
 - [Issue Tracker](https://github.com/szwedzik/blobguard/issues)
