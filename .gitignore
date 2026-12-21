@@ -1,0 +1,12 @@
+node_modules/
+dist/
+coverage/
+*.tgz
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Internal engineering spec (not published)
+SPEC.md
