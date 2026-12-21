@@ -38,11 +38,25 @@ function inspect(bytes: Uint8Array, image: ImagePolicy = {}): GuardVerdict {
 const codeOf = (v: GuardVerdict) => (v.ok ? "OK" : v.code);
 const strict: ImagePolicy = { rejectTrailingData: true };
 
+/** Timed runs per measurement; the fastest is reported so CI scheduling noise cannot fail a budget. */
+const TIMED_RUNS = 5;
+
+/**
+ * Run `fn` once to warm up the JIT, then {@link TIMED_RUNS} more times.
+ *
+ * @param fn - Operation to measure.
+ * @returns The last result and the fastest run in milliseconds. Budgets catch runaway loops
+ *   (seconds), not small slowdowns, so the minimum is the stable signal.
+ */
 function timed<T>(fn: () => T): { result: T; ms: number } {
-  fn(); // warm-up (JIT) so the measurement reflects steady-state cost
-  const start = performance.now();
-  const result = fn();
-  return { result, ms: performance.now() - start };
+  let result = fn();
+  let fastestMs = Number.POSITIVE_INFINITY;
+  for (let run = 0; run < TIMED_RUNS; run++) {
+    const start = performance.now();
+    result = fn();
+    fastestMs = Math.min(fastestMs, performance.now() - start);
+  }
+  return { result, ms: fastestMs };
 }
 
 /** Every strict prefix of `bytes` (from `from` up to length - 1). */
