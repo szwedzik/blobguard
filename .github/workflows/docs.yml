@@ -6,7 +6,7 @@ on:
     paths:
       - "docs/**"
       - "src/**"
-      - "tsdown.config.ts"
+      - "tsdown.config.mjs"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
 
@@ -31,20 +31,21 @@ jobs:
         with:
           node-version: 22
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            docs/package-lock.json
 
-      - name: Install dependencies
+      - name: Install root dependencies
         run: npm ci
 
       - name: Build blobguard ESM bundle
         run: npm run build
 
-      - name: Assemble GitHub Pages artifact
-        run: |
-          rm -rf _site
-          mkdir -p _site/vendor
-          cp -r docs/. _site/
-          cp dist/index.js _site/vendor/blobguard.js
-          touch _site/.nojekyll
+      - name: Install docs (VitePress) dependencies
+        run: npm --prefix docs ci
+
+      - name: Build VitePress documentation site
+        run: npm --prefix docs run build
 
       - name: Configure Pages
         uses: actions/configure-pages@v5
@@ -52,7 +53,7 @@ jobs:
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: _site
+          path: docs/.vitepress/dist
 
   deploy:
     needs: build

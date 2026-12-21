@@ -8,5 +8,10 @@ Thumbs.db
 .vscode/
 .idea/
 
+# Docs build artifacts (isolated VitePress site)
+docs/node_modules/
+docs/.vitepress/cache/
+docs/.vitepress/dist/
+
 # Internal engineering spec (not published)
 SPEC.md
