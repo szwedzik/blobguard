@@ -136,16 +136,17 @@ export interface ZipPolicy {
   maxUncompressedBytes?: number;
   /**
    * Maximum allowed `uncompressedSize / compressedSize` ratio. Applied per entry when
-   * `uncompressedSize > 4096` and to the archive aggregate when total uncompressed size `> 4096`.
-   * Entries declaring `compressedSize === 0` with `uncompressedSize > 0` are always rejected.
+   * `uncompressedSize > 4096`, to the archive aggregate when total uncompressed size `> 4096`,
+   * and against the real archive byte length. Entries declaring `compressedSize === 0` with
+   * `uncompressedSize > 0` and overlapping entry data (Fifield bombs) are always rejected.
    *
    * @defaultValue `100`
    */
   maxCompressionRatio?: number;
   /**
    * Reject entries with `..` path segments, leading `/` or `\`, Windows drive prefixes
-   * (e.g., `C:`), null bytes, or Unix symlinks, including names carried in Info-ZIP
-   * Unicode Path extra fields (`ZIP_PATH_TRAVERSAL`).
+   * (e.g., `C:`), null bytes, or symbolic-link entries (regardless of declared host system),
+   * including names carried in Info-ZIP Unicode Path extra fields (`ZIP_PATH_TRAVERSAL`).
    *
    * @defaultValue `true`
    */
@@ -159,7 +160,8 @@ export interface ZipPolicy {
   blockEncrypted?: boolean;
   /**
    * Reject entries ending in nested archive extensions (`.zip`, `.tar`, `.gz`, `.tgz`,
-   * `.rar`, `.7z`, `.jar`, `.apk`) with `ZIP_NESTED_ARCHIVE`.
+   * `.rar`, `.7z`, `.jar`, `.apk`), stripping trailing `/`, `\`, `.`, or whitespace padding
+   * before matching (`ZIP_NESTED_ARCHIVE`).
    *
    * @defaultValue `true`
    */
@@ -174,17 +176,22 @@ export interface ZipPolicy {
 export interface SvgPolicy {
   /**
    * Reject active elements (`<script>`, `<foreignObject>`, `<iframe>`, `<embed>`, `<object>`,
-   * `<applet>`, `<base>`, `<meta>`, `<link>`, `<handler>`, `<listener>`), `on*` event handler
-   * attributes, SMIL animations targeting active handlers/URIs, and `javascript:`, `vbscript:`,
-   * or `data:text/html` URIs (`SVG_ACTIVE_CONTENT`).
+   * `<applet>`, `<base>`, `<meta>`, `<link>`, `<handler>`, `<listener>`), XSLT
+   * (`<xsl:stylesheet>`, `<xsl:transform>`, XSLT namespace declarations, and non-CSS
+   * `<?xml-stylesheet?>`), `on*` event handler attributes, SMIL animations targeting active
+   * handlers/URIs, `javascript:` / `vbscript:` URIs, and any `data:` URI other than inert
+   * raster images (`data:image/png`, `jpeg`, `jpg`, `webp`, `gif`) (`SVG_ACTIVE_CONTENT`).
    *
    * @defaultValue `true`
    */
   rejectActiveContent?: boolean;
   /**
-   * Reject `http:`, `https:`, and protocol-relative `//` references inside `href`,
-   * `xlink:href`, `src`, CSS `url(...)`, `@import`, and `<?xml-stylesheet?>`
-   * (`SVG_EXTERNAL_REFERENCE`). XML namespace declarations (`xmlns`) are allowed.
+   * Reject any URI scheme (`http:`, `https:`, `file:`, `ftp:`, `mailto:`, etc.) and
+   * scheme-relative `//` or `\\` references inside `href`, `xlink:href`, `src`, `srcset`,
+   * `poster`, `action`, `formaction`, `ping`, `background`, `codebase`, SMIL
+   * `values`/`from`/`to`/`by`, CSS `url(...)`, `image-set(...)`, `@import`, and
+   * `<?xml-stylesheet?>` (`SVG_EXTERNAL_REFERENCE`). Fragment (`#id`) and relative
+   * references, raster `data:` images, and XML namespace declarations (`xmlns`) remain allowed.
    *
    * @defaultValue `true`
    */
@@ -206,8 +213,9 @@ export interface SvgPolicy {
 export interface PdfPolicy {
   /**
    * Reject dangerous PDF name tokens (normalizing `#XX` hex escapes such as `/J#61vaScript`):
-   * `/JavaScript`, `/JS`, `/OpenAction`, `/AA`, `/Launch`, `/EmbeddedFile`, `/RichMedia`,
-   * `/XFA`, `/SubmitForm`, and `/GoToR` (`PDF_ACTIVE_CONTENT`).
+   * `/JavaScript`, `/JS`, `/OpenAction`, `/AA`, `/Launch`, `/EmbeddedFile`, `/EmbeddedFiles`,
+   * `/EF`, `/RichMedia`, `/XFA`, `/SubmitForm`, `/GoToR`, `/GoToE`, `/ImportData`,
+   * `/Rendition`, `/Sound`, `/Movie`, `/Named`, and `/Encrypt` (`PDF_ACTIVE_CONTENT`).
    *
    * @defaultValue `true`
    */
@@ -239,7 +247,8 @@ export interface GuardPolicy {
   /**
    * When `true`, reject uploads whose declared MIME type (after lowercasing, stripping
    * `;params`, and normalizing aliases such as `image/jpg` → `image/jpeg`) differs from
-   * the sniffed MIME type (`MIME_MISMATCH`).
+   * the sniffed MIME type (`MIME_MISMATCH`). Parameter-only values such as `; charset=utf-8`
+   * are also rejected as `MIME_MISMATCH`.
    *
    * @defaultValue `true`
    */
@@ -270,7 +279,9 @@ export interface GuardPolicy {
 export interface InspectContext {
   /**
    * Untrusted original filename (e.g., `req.file.originalname` or `File.name`).
-   * Checked for traversal, control/BiDi characters, length, and double extensions.
+   * Checked for traversal, `:`, Windows reserved device names (`CON`, `NUL`, `COM1`–`COM9`,
+   * `LPT1`–`LPT9`), control/BiDi characters, length, and dangerous double extensions
+   * (including IIS-style `shell.php;.jpg`).
    */
   filename?: string;
   /**
@@ -319,7 +330,9 @@ export interface GuardAcceptance {
   size: number;
   /**
    * Trimmed, validated filename when `context.filename` (or `File.name`) was provided.
-   * Always safe from control/BiDi characters, path separators, `..`, and dangerous double extensions.
+   * Always safe from control/BiDi characters, path separators, `:`, `..`, Windows reserved
+   * device names (`CON`, `NUL`, `COM1`–`COM9`, `LPT1`–`LPT9`), and dangerous double extensions
+   * (including IIS-style `shell.php;.jpg`).
    */
   safeFilename?: string;
   /**
