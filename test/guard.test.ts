@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { createGuard, type AllowedMime, type GuardPolicy, type GuardVerdict } from "../src/index.js";
+import {
+  createGuard,
+  type AllowedMime,
+  type GuardPolicy,
+  type GuardVerdict,
+} from "../src/index.js";
 import { normalizeMime } from "../src/guard.js";
 import { looksLikeSvg, sniff } from "../src/sniff.js";
 import {
@@ -109,12 +114,15 @@ describe("sniff — magic bytes", () => {
   });
 
   it.each([
-    ["BOM + XML declaration", "\uFEFF<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"],
+    ["BOM + XML declaration", '\uFEFF<?xml version="1.0" encoding="UTF-8"?>\n'],
     ["leading whitespace", "\n\t  "],
     ["comments", "<!-- one --><!-- two -->\n"],
     ["stylesheet PI", '<?xml-stylesheet href="a.css"?>'],
     ["DOCTYPE with internal subset", '<!DOCTYPE svg [ <!ENTITY x "y>z"> ]>'],
-    ["public DOCTYPE", '<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">'],
+    [
+      "public DOCTYPE",
+      '<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">',
+    ],
   ])("detects SVG with prolog: %s", (_label, prolog) => {
     expect(sniff(makeSvg(undefined, { prolog }))).toBe("image/svg+xml");
   });
@@ -175,7 +183,9 @@ describe("pipeline — filename, type, MIME and extension checks", () => {
   });
 
   it("rejects dangerous double extensions", () => {
-    expect(codeOf(guardWith().inspect(makePng(), { filename: "shell.php.png" }))).toBe("UNSAFE_FILENAME");
+    expect(codeOf(guardWith().inspect(makePng(), { filename: "shell.php.png" }))).toBe(
+      "UNSAFE_FILENAME",
+    );
   });
 
   it("rejects unknown content with UNSUPPORTED_TYPE", () => {
@@ -198,7 +208,9 @@ describe("pipeline — filename, type, MIME and extension checks", () => {
       detectedMime: "image/png",
       details: { declaredMime: "image/gif" },
     });
-    expect(codeOf(guardWith().inspect(makeSvg(), { declaredMime: "text/html" }))).toBe("MIME_MISMATCH");
+    expect(codeOf(guardWith().inspect(makeSvg(), { declaredMime: "text/html" }))).toBe(
+      "MIME_MISMATCH",
+    );
     expect(codeOf(guardWith().inspect(makePng(), { declaredMime: 5 as unknown as string }))).toBe(
       "MIME_MISMATCH",
     );
@@ -210,13 +222,44 @@ describe("pipeline — filename, type, MIME and extension checks", () => {
     expect(normalizeMime("application/x-zip-compressed")).toBe("application/zip");
 
     const guard = guardWith();
-    expect(reachedInspector(guard.inspect(makePng(), { declaredMime: "IMAGE/PNG; q=1" }), "image/png")).toBe(true);
-    expect(reachedInspector(guard.inspect(makeJpeg(), { declaredMime: "image/jpg" }), "image/jpeg")).toBe(true);
-    expect(reachedInspector(guard.inspect(makePng(), { declaredMime: "" }), "image/png")).toBe(true);
+    expect(
+      reachedInspector(guard.inspect(makePng(), { declaredMime: "IMAGE/PNG; q=1" }), "image/png"),
+    ).toBe(true);
+    expect(
+      reachedInspector(guard.inspect(makeJpeg(), { declaredMime: "image/jpg" }), "image/jpeg"),
+    ).toBe(true);
+    expect(reachedInspector(guard.inspect(makePng(), { declaredMime: "" }), "image/png")).toBe(
+      true,
+    );
+  });
+
+  it.each(["__proto__", "constructor", "toString", "hasOwnProperty"])(
+    "treats declared MIME %j as a plain string (no prototype lookup)",
+    (declaredMime) => {
+      expect(normalizeMime(declaredMime)).toBe(declaredMime.toLowerCase());
+      expect(guardWith().inspect(makePng(), { declaredMime })).toMatchObject({
+        ok: false,
+        code: "MIME_MISMATCH",
+        details: { declaredMime: declaredMime.toLowerCase() },
+      });
+    },
+  );
+
+  it("rejects a non-empty declared MIME with an empty base type", () => {
+    expect(guardWith().inspect(makePng(), { declaredMime: "; charset=utf-8" })).toMatchObject({
+      ok: false,
+      code: "MIME_MISMATCH",
+      details: { declaredMime: "" },
+    });
+    expect(
+      reachedInspector(guardWith().inspect(makePng(), { declaredMime: "   " }), "image/png"),
+    ).toBe(true);
   });
 
   it("ignores declared MIME when strictMimeMatch is false", () => {
-    const v = guardWith({ strictMimeMatch: false }).inspect(makePng(), { declaredMime: "image/gif" });
+    const v = guardWith({ strictMimeMatch: false }).inspect(makePng(), {
+      declaredMime: "image/gif",
+    });
     expect(reachedInspector(v, "image/png")).toBe(true);
   });
 
@@ -228,19 +271,31 @@ describe("pipeline — filename, type, MIME and extension checks", () => {
       detectedMime: "image/png",
       details: { extension: "jpg", expected: ["png"] },
     });
-    expect(codeOf(guardWith().inspect(makePdf(), { filename: "doc.html" }))).toBe("EXTENSION_MISMATCH");
-    expect(codeOf(guardWith().inspect(makeSvg(), { filename: ".htaccess" }))).toBe("EXTENSION_MISMATCH");
+    expect(codeOf(guardWith().inspect(makePdf(), { filename: "doc.html" }))).toBe(
+      "EXTENSION_MISMATCH",
+    );
+    expect(codeOf(guardWith().inspect(makeSvg(), { filename: ".htaccess" }))).toBe(
+      "EXTENSION_MISMATCH",
+    );
   });
 
   it("accepts canonical extensions case-insensitively, and names without extensions", () => {
     const guard = guardWith();
-    expect(reachedInspector(guard.inspect(makeJpeg(), { filename: "a.jpg" }), "image/jpeg")).toBe(true);
-    expect(reachedInspector(guard.inspect(makeJpeg(), { filename: "a.JPEG" }), "image/jpeg")).toBe(true);
-    expect(reachedInspector(guard.inspect(makePng(), { filename: "noext" }), "image/png")).toBe(true);
+    expect(reachedInspector(guard.inspect(makeJpeg(), { filename: "a.jpg" }), "image/jpeg")).toBe(
+      true,
+    );
+    expect(reachedInspector(guard.inspect(makeJpeg(), { filename: "a.JPEG" }), "image/jpeg")).toBe(
+      true,
+    );
+    expect(reachedInspector(guard.inspect(makePng(), { filename: "noext" }), "image/png")).toBe(
+      true,
+    );
   });
 
   it("ignores extensions when strictExtensionMatch is false", () => {
-    const v = guardWith({ strictExtensionMatch: false }).inspect(makePng(), { filename: "photo.gif" });
+    const v = guardWith({ strictExtensionMatch: false }).inspect(makePng(), {
+      filename: "photo.gif",
+    });
     expect(reachedInspector(v, "image/png")).toBe(true);
   });
 
@@ -306,7 +361,9 @@ describe("inspectBlob", () => {
     expect(empty.arrayBuffer).not.toHaveBeenCalled();
 
     const small = mockBlob(5);
-    expect(codeOf(await guardWith({ minBytes: 10 }).inspectBlob(small.blob))).toBe("FILE_TOO_SMALL");
+    expect(codeOf(await guardWith({ minBytes: 10 }).inspectBlob(small.blob))).toBe(
+      "FILE_TOO_SMALL",
+    );
     expect(small.arrayBuffer).not.toHaveBeenCalled();
   });
 
@@ -327,48 +384,94 @@ describe("inspectBlob", () => {
 
   it("defaults filename to File.name and declaredMime to File.type", async () => {
     const guard = guardWith();
-    expect(codeOf(await guard.inspectBlob(new File([makePng()], "../evil.png")))).toBe("UNSAFE_FILENAME");
-    expect(codeOf(await guard.inspectBlob(new File([makePng()], "a.png", { type: "image/gif" })))).toBe(
-      "MIME_MISMATCH",
+    expect(codeOf(await guard.inspectBlob(new File([makePng()], "../evil.png")))).toBe(
+      "UNSAFE_FILENAME",
     );
-    expect(codeOf(await guard.inspectBlob(new File([makePng()], "a.gif", { type: "image/png" })))).toBe(
-      "EXTENSION_MISMATCH",
-    );
+    expect(
+      codeOf(await guard.inspectBlob(new File([makePng()], "a.png", { type: "image/gif" }))),
+    ).toBe("MIME_MISMATCH");
+    expect(
+      codeOf(await guard.inspectBlob(new File([makePng()], "a.gif", { type: "image/png" }))),
+    ).toBe("EXTENSION_MISMATCH");
   });
 
   it("lets an explicit context override File.name / File.type", async () => {
     const file = new File([makePng()], "../evil.png", { type: "image/gif" });
-    const v = await guardWith().inspectBlob(file, { filename: "fine.png", declaredMime: "image/png" });
+    const v = await guardWith().inspectBlob(file, {
+      filename: "fine.png",
+      declaredMime: "image/png",
+    });
     expect(v).toMatchObject({ ok: true, safeFilename: "fine.png" });
   });
 
   it("rejects non-Blob input with a TypeError", async () => {
     await expect(guardWith().inspectBlob({} as Blob)).rejects.toThrow(TypeError);
     await expect(
-      guardWith().inspectBlob({ size: -1, arrayBuffer: async () => new ArrayBuffer(0) } as unknown as Blob),
+      guardWith().inspectBlob({
+        size: -1,
+        arrayBuffer: async () => new ArrayBuffer(0),
+      } as unknown as Blob),
     ).rejects.toThrow(TypeError);
   });
 });
 
 describe("all 7 supported formats — end-to-end acceptance & meta", () => {
   it.each([
-    ["PNG", makePng({ width: 4, height: 3 }), "photo.png", "image/png", "png", { width: 4, height: 3, pixels: 12 }],
-    ["JPEG", makeJpeg({ width: 8, height: 6 }), "photo.jpeg", "image/jpeg", "jpeg", { width: 8, height: 6, pixels: 48 }],
-    ["WebP", makeWebpVp8L({ width: 5, height: 5 }), "img.webp", "image/webp", "webp", { width: 5, height: 5, pixels: 25 }],
-    ["GIF", makeGif({ width: 2, height: 7 }), "anim.gif", "image/gif", "gif", { width: 2, height: 7, pixels: 14 }],
-    ["ZIP", makeZip([{ name: "hello.txt", data: utf8("world") }]), "bundle.zip", "application/zip", "zip", { zipEntries: 1, zipUncompressedBytes: 5 }],
+    [
+      "PNG",
+      makePng({ width: 4, height: 3 }),
+      "photo.png",
+      "image/png",
+      "png",
+      { width: 4, height: 3, pixels: 12 },
+    ],
+    [
+      "JPEG",
+      makeJpeg({ width: 8, height: 6 }),
+      "photo.jpeg",
+      "image/jpeg",
+      "jpeg",
+      { width: 8, height: 6, pixels: 48 },
+    ],
+    [
+      "WebP",
+      makeWebpVp8L({ width: 5, height: 5 }),
+      "img.webp",
+      "image/webp",
+      "webp",
+      { width: 5, height: 5, pixels: 25 },
+    ],
+    [
+      "GIF",
+      makeGif({ width: 2, height: 7 }),
+      "anim.gif",
+      "image/gif",
+      "gif",
+      { width: 2, height: 7, pixels: 14 },
+    ],
+    [
+      "ZIP",
+      makeZip([{ name: "hello.txt", data: utf8("world") }]),
+      "bundle.zip",
+      "application/zip",
+      "zip",
+      { zipEntries: 1, zipUncompressedBytes: 5 },
+    ],
     ["SVG", makeSvg(), "icon.svg", "image/svg+xml", "svg", {}],
     ["PDF", makePdf(), "report.pdf", "application/pdf", "pdf", {}],
-  ] as const)("accepts valid %s and returns accurate meta", (_label, bytes, filename, mime, ext, meta) => {
-    const v = guardWith().inspect(bytes, { filename, declaredMime: mime });
-    expect(v).toEqual({
-      ok: true,
-      detectedMime: mime,
-      extension: ext,
-      size: bytes.length,
-      safeFilename: filename,
-      meta,
-      warnings: [],
-    });
-  });
+  ] as const)(
+    "accepts valid %s and returns accurate meta",
+    (_label, bytes, filename, mime, ext, meta) => {
+      const v = guardWith().inspect(bytes, { filename, declaredMime: mime });
+      expect(v).toEqual({
+        ok: true,
+        detectedMime: mime,
+        extension: ext,
+        size: bytes.length,
+        safeFilename: filename,
+        meta,
+        warnings: [],
+      });
+    },
+  );
 });

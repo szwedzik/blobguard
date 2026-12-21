@@ -2,9 +2,12 @@ import { describe, expect, it } from "vitest";
 import { createGuard, type GuardPolicy, type GuardVerdict } from "../src/index.js";
 import {
   PNG_SIGNATURE,
+  anmfChunk,
   concat,
+  fctlChunk,
   jpegSegment,
   makeGif,
+  makeAnimatedWebp,
   makeJpeg,
   makePng,
   makeWebpVp8,
@@ -103,17 +106,37 @@ describe("PNG", () => {
     ["IHDR length 12", makePng({ ihdrData: concat(u32be(1), u32be(1), [8, 2, 0, 0]) })],
     ["first chunk not IHDR", makePng({ firstChunkType: "tEXt" })],
     ["missing IEND", makePng({ omitIend: true })],
-    ["duplicate IHDR", makePng({ extraChunks: [pngChunk("IHDR", concat(u32be(1), u32be(1), [8, 2, 0, 0, 0]))] })],
+    [
+      "duplicate IHDR",
+      makePng({ extraChunks: [pngChunk("IHDR", concat(u32be(1), u32be(1), [8, 2, 0, 0, 0]))] }),
+    ],
     ["non-empty IEND", concat(makePng({ omitIend: true }), pngChunk("IEND", [1]))],
-    ["no IDAT", concat(PNG_SIGNATURE, pngChunk("IHDR", concat(u32be(1), u32be(1), [8, 2, 0, 0, 0])), pngChunk("IEND"))],
+    [
+      "no IDAT",
+      concat(
+        PNG_SIGNATURE,
+        pngChunk("IHDR", concat(u32be(1), u32be(1), [8, 2, 0, 0, 0])),
+        pngChunk("IEND"),
+      ),
+    ],
     ["invalid chunk type bytes", makePng({ extraChunks: [pngChunk("t\u0001Xt", [1, 2, 3])] })],
     [
       "chunk length overflow",
-      concat(makePng({ omitIend: true }).subarray(0, 33), u32be(0xffffffff), utf8("IDAT"), new Uint8Array(8)),
+      concat(
+        makePng({ omitIend: true }).subarray(0, 33),
+        u32be(0xffffffff),
+        utf8("IDAT"),
+        new Uint8Array(8),
+      ),
     ],
     [
       "chunk length past EOF",
-      concat(makePng({ omitIend: true }).subarray(0, 33), u32be(1000), utf8("IDAT"), new Uint8Array(8)),
+      concat(
+        makePng({ omitIend: true }).subarray(0, 33),
+        u32be(1000),
+        utf8("IDAT"),
+        new Uint8Array(8),
+      ),
     ],
   ])("rejects %s with MALFORMED_FILE", (_label, bytes) => {
     expect(codeOf(inspect(bytes))).toBe("MALFORMED_FILE");
@@ -128,7 +151,11 @@ describe("PNG", () => {
   it("caps the chunk walk (>2048 chunks) with MALFORMED_FILE", () => {
     const chunks = Array.from({ length: 2100 }, () => pngChunk("tEXt"));
     const { result, ms } = timed(() => inspect(makePng({ extraChunks: chunks })));
-    expect(result).toMatchObject({ ok: false, code: "MALFORMED_FILE", message: expect.stringContaining("Too many") });
+    expect(result).toMatchObject({
+      ok: false,
+      code: "MALFORMED_FILE",
+      message: expect.stringContaining("Too many"),
+    });
     expect(ms).toBeLessThan(50);
   });
 
@@ -178,8 +205,12 @@ describe("JPEG", () => {
   });
 
   it("enforces dimensions for non-baseline SOF variants too (e.g. arithmetic SOF9)", () => {
-    expect(codeOf(inspect(makeJpeg({ width: 65535, height: 65535, sof: 0xc9 })))).toBe("IMAGE_PIXEL_FLOOD");
-    expect(codeOf(inspect(makeJpeg({ width: 9000, height: 1, sof: 0xc3 })))).toBe("IMAGE_DIMENSIONS_EXCEEDED");
+    expect(codeOf(inspect(makeJpeg({ width: 65535, height: 65535, sof: 0xc9 })))).toBe(
+      "IMAGE_PIXEL_FLOOD",
+    );
+    expect(codeOf(inspect(makeJpeg({ width: 9000, height: 1, sof: 0xc3 })))).toBe(
+      "IMAGE_DIMENSIONS_EXCEEDED",
+    );
   });
 
   it("enforces maxWidth / maxHeight", () => {
@@ -197,16 +228,20 @@ describe("JPEG", () => {
   });
 
   it("rejects a segment length of 1 with MALFORMED_FILE", () => {
-    expect(codeOf(inspect(concat([0xff, 0xd8], [0xff, 0xe1, 0x00, 0x01], new Uint8Array(16))))).toBe(
-      "MALFORMED_FILE",
-    );
+    expect(
+      codeOf(inspect(concat([0xff, 0xd8], [0xff, 0xe1, 0x00, 0x01], new Uint8Array(16)))),
+    ).toBe("MALFORMED_FILE");
   });
 
   it("caps a looping chain of empty segments with MALFORMED_FILE in < 5 ms", () => {
     const loop = Array.from({ length: 5000 }, () => jpegSegment(0xfe)); // empty COM segments
     const bytes = concat([0xff, 0xd8], ...loop);
     const { result, ms } = timed(() => inspect(bytes));
-    expect(result).toMatchObject({ ok: false, code: "MALFORMED_FILE", message: expect.stringContaining("Too many") });
+    expect(result).toMatchObject({
+      ok: false,
+      code: "MALFORMED_FILE",
+      message: expect.stringContaining("Too many"),
+    });
     expect(ms).toBeLessThan(5);
   });
 
@@ -224,7 +259,10 @@ describe("JPEG", () => {
     ["segment past EOF", concat([0xff, 0xd8], [0xff, 0xe0, 0x10, 0x00], new Uint8Array(16))],
     ["second SOI", concat([0xff, 0xd8, 0xff, 0xd8], makeJpeg().subarray(2))],
     // SOI (2) + APP0 (18) = 20 bytes, then garbage where the next marker should be.
-    ["garbage instead of marker", concat(makeJpeg().subarray(0, 20), [0x12, 0x34], makeJpeg().subarray(20))],
+    [
+      "garbage instead of marker",
+      concat(makeJpeg().subarray(0, 20), [0x12, 0x34], makeJpeg().subarray(20)),
+    ],
     ["stuffed byte outside scan", concat([0xff, 0xd8, 0xff, 0x00], makeJpeg().subarray(2))],
     ["SOF too short", concat([0xff, 0xd8], jpegSegment(0xc0, [8, 0, 1, 0]), [0xff, 0xd9])],
     ["EOI before SOF", concat([0xff, 0xd8, 0xff, 0xd9])],
@@ -234,7 +272,9 @@ describe("JPEG", () => {
 
   it("rejects EVERY truncated prefix with MALFORMED_FILE when walking to EOI", () => {
     for (const prefix of prefixes(makeJpeg({ width: 8, height: 8 }), 3)) {
-      expect(codeOf(inspect(prefix, strict)), `prefix length ${prefix.length}`).toBe("MALFORMED_FILE");
+      expect(codeOf(inspect(prefix, strict)), `prefix length ${prefix.length}`).toBe(
+        "MALFORMED_FILE",
+      );
     }
   });
 
@@ -277,38 +317,69 @@ describe("WebP", () => {
   });
 
   it("rejects pixel floods in each bitstream format", () => {
-    expect(codeOf(inspect(makeWebpVp8X({ width: 65535, height: 65535 })))).toBe("IMAGE_PIXEL_FLOOD");
-    expect(codeOf(inspect(makeWebpVp8L({ width: 16384, height: 16384 })))).toBe("IMAGE_PIXEL_FLOOD");
+    expect(codeOf(inspect(makeWebpVp8X({ width: 65535, height: 65535 })))).toBe(
+      "IMAGE_PIXEL_FLOOD",
+    );
+    expect(codeOf(inspect(makeWebpVp8L({ width: 16384, height: 16384 })))).toBe(
+      "IMAGE_PIXEL_FLOOD",
+    );
     expect(codeOf(inspect(makeWebpVp8({ width: 16383, height: 16383 })))).toBe("IMAGE_PIXEL_FLOOD");
   });
 
   it("enforces maxWidth / maxHeight (24-bit VP8X canvas)", () => {
-    expect(codeOf(inspect(makeWebpVp8X({ width: 0x1000000, height: 1 })))).toBe("IMAGE_DIMENSIONS_EXCEEDED");
-    expect(codeOf(inspect(makeWebpVp8L({ width: 10, height: 9000 })))).toBe("IMAGE_DIMENSIONS_EXCEEDED");
+    expect(codeOf(inspect(makeWebpVp8X({ width: 0x1000000, height: 1 })))).toBe(
+      "IMAGE_DIMENSIONS_EXCEEDED",
+    );
+    expect(codeOf(inspect(makeWebpVp8L({ width: 10, height: 9000 })))).toBe(
+      "IMAGE_DIMENSIONS_EXCEEDED",
+    );
   });
 
   it("checks nested frame dimensions, not just the VP8X canvas", () => {
     const tinyCanvas = concat([0, 0, 0, 0], u24le(0), u24le(0)); // 1x1
-    const sneaky = riffWebp(riffChunk("VP8X", tinyCanvas), riffChunk("VP8L", vp8lPayload(16384, 16384)));
+    const sneaky = riffWebp(
+      riffChunk("VP8X", tinyCanvas),
+      riffChunk("VP8L", vp8lPayload(16384, 16384)),
+    );
     expect(codeOf(inspect(sneaky))).toBe("IMAGE_PIXEL_FLOOD");
 
     const anmf = concat(u24le(0), u24le(0), u24le(9999), u24le(0), u24le(100), [0]);
-    const animated = riffWebp(riffChunk("VP8X", concat([0x02, 0, 0, 0], u24le(0), u24le(0))), riffChunk("ANMF", anmf));
+    const animated = riffWebp(
+      riffChunk("VP8X", concat([0x02, 0, 0, 0], u24le(0), u24le(0))),
+      riffChunk("ANMF", anmf),
+    );
     expect(codeOf(inspect(animated))).toBe("IMAGE_DIMENSIONS_EXCEEDED");
   });
 
   it.each([
-    ["VP8 bad start code", riffWebp(riffChunk("VP8 ", concat(vp8Payload(1, 1).subarray(0, 3), [0, 0, 0], new Uint8Array(14))))],
+    [
+      "VP8 bad start code",
+      riffWebp(
+        riffChunk("VP8 ", concat(vp8Payload(1, 1).subarray(0, 3), [0, 0, 0], new Uint8Array(14))),
+      ),
+    ],
     ["VP8 non-keyframe", riffWebp(riffChunk("VP8 ", concat([0x01], vp8Payload(1, 1).subarray(1))))],
     ["VP8 chunk too small", riffWebp(riffChunk("VP8 ", [0, 0, 0, 0x9d]))],
     ["VP8 zero width", makeWebpVp8({ width: 0, height: 10 })],
-    ["VP8L bad signature", riffWebp(riffChunk("VP8L", concat([0x2e], vp8lPayload(1, 1).subarray(1))))],
-    ["VP8L bad version", riffWebp(riffChunk("VP8L", concat([0x2f], [0, 0, 0, 0x20], new Uint8Array(4))))],
+    [
+      "VP8L bad signature",
+      riffWebp(riffChunk("VP8L", concat([0x2e], vp8lPayload(1, 1).subarray(1)))),
+    ],
+    [
+      "VP8L bad version",
+      riffWebp(riffChunk("VP8L", concat([0x2f], [0, 0, 0, 0x20], new Uint8Array(4)))),
+    ],
     ["unknown first chunk", riffWebp(riffChunk("ABCD", new Uint8Array(10)))],
     ["RIFF size too small", concat(utf8("RIFF"), [4, 0, 0, 0], utf8("WEBP"), new Uint8Array(16))],
     ["RIFF size past EOF", concat(utf8("RIFF"), [0xff, 0xff, 0, 0], makeWebpVp8L().subarray(8))],
-    ["chunk size past RIFF end", riffWebp(riffChunk("VP8L", vp8lPayload(1, 1)), concat(utf8("EXIF"), [0xff, 0, 0, 0]))],
-    ["duplicate VP8X", riffWebp(riffChunk("VP8X", new Uint8Array(10)), riffChunk("VP8X", new Uint8Array(10)))],
+    [
+      "chunk size past RIFF end",
+      riffWebp(riffChunk("VP8L", vp8lPayload(1, 1)), concat(utf8("EXIF"), [0xff, 0, 0, 0])),
+    ],
+    [
+      "duplicate VP8X",
+      riffWebp(riffChunk("VP8X", new Uint8Array(10)), riffChunk("VP8X", new Uint8Array(10))),
+    ],
   ])("rejects %s with MALFORMED_FILE", (_label, bytes) => {
     expect(codeOf(inspect(bytes))).toBe("MALFORMED_FILE");
   });
@@ -324,13 +395,19 @@ describe("WebP", () => {
   it("caps the chunk walk (>2048 chunks) with MALFORMED_FILE", () => {
     const filler = Array.from({ length: 2100 }, () => riffChunk("JUNK", []));
     const bytes = riffWebp(riffChunk("VP8X", new Uint8Array(10)), ...filler);
-    expect(inspect(bytes)).toMatchObject({ ok: false, code: "MALFORMED_FILE", message: expect.stringContaining("Too many") });
+    expect(inspect(bytes)).toMatchObject({
+      ok: false,
+      code: "MALFORMED_FILE",
+      message: expect.stringContaining("Too many"),
+    });
   });
 
   it("warns about / rejects data after the RIFF container", () => {
     const polyglot = concat(makeWebpVp8L(), utf8("<script>alert(1)</script>"));
     const lenient = inspect(polyglot);
-    expect(lenient.ok && lenient.warnings).toEqual(["25 bytes of trailing data after WebP RIFF container"]);
+    expect(lenient.ok && lenient.warnings).toEqual([
+      "25 bytes of trailing data after WebP RIFF container",
+    ]);
     expect(codeOf(inspect(polyglot, strict))).toBe("TRAILING_DATA_DETECTED");
   });
 });
@@ -390,5 +467,151 @@ describe("GIF", () => {
     const lenient = inspect(polyglot);
     expect(lenient.ok && lenient.warnings[0]).toMatch(/trailing data after GIF trailer/);
     expect(codeOf(inspect(polyglot, strict))).toBe("TRAILING_DATA_DETECTED");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Regression: full JPEG walk, animation frame limits, overflow-safe pixel math
+// ---------------------------------------------------------------------------
+
+describe("JPEG — always walks to EOI (default rejectTrailingData: false)", () => {
+  it("rejects multiple SOF markers under the default policy", () => {
+    const sof = jpegSegment(0xc0, concat([8], [0, 1], [0, 1], [1, 0x01, 0x11, 0x00]));
+    expect(codeOf(inspect(makeJpeg({ extraSegments: [sof] })))).toBe("MALFORMED_FILE");
+  });
+
+  it("rejects a JPEG truncated before EOI under the default policy", () => {
+    expect(codeOf(inspect(makeJpeg({ omitEoi: true })))).toBe("MALFORMED_FILE");
+    const full = makeJpeg({ width: 8, height: 8 });
+    expect(codeOf(inspect(full.subarray(0, full.length - 4)))).toBe("MALFORMED_FILE");
+  });
+
+  it("rejects EOI without any SOS scan", () => {
+    const sof = jpegSegment(0xc0, concat([8], [0, 1], [0, 1], [1, 0x01, 0x11, 0x00]));
+    expect(codeOf(inspect(concat([0xff, 0xd8], sof, [0xff, 0xd9])))).toBe("MALFORMED_FILE");
+  });
+
+  it("reports trailing data after EOI as a warning under the default policy", () => {
+    const polyglot = makeJpeg({ trailing: utf8("PK\u0003\u0004payload") });
+    expect(inspect(polyglot)).toMatchObject({
+      ok: true,
+      warnings: ["11 bytes of trailing data after JPEG EOI"],
+    });
+  });
+});
+
+describe("Animated images — per-frame and cumulative pixel limits", () => {
+  it("accepts a valid animated WebP and checks every ANMF bitstream", () => {
+    const frame = anmfChunk(8, 8, riffChunk("ALPH", [0]), riffChunk("VP8L", vp8lPayload(8, 8)));
+    expect(inspect(makeAnimatedWebp(8, 8, frame, frame))).toMatchObject({
+      ok: true,
+      meta: { width: 8, height: 8 },
+    });
+  });
+
+  it("rejects an ANMF frame hiding an oversized VP8L bitstream", () => {
+    const frame = anmfChunk(1, 1, riffChunk("VP8L", vp8lPayload(16384, 16384)));
+    expect(codeOf(inspect(makeAnimatedWebp(1, 1, frame)))).toBe("IMAGE_PIXEL_FLOOD");
+  });
+
+  it("rejects an ANMF frame hiding an oversized VP8 bitstream", () => {
+    const frame = anmfChunk(1, 1, riffChunk("VP8 ", vp8Payload(9000, 1)));
+    expect(codeOf(inspect(makeAnimatedWebp(1, 1, frame)))).toBe("IMAGE_DIMENSIONS_EXCEEDED");
+  });
+
+  it.each([
+    [
+      "bitstream larger than its frame",
+      makeAnimatedWebp(4, 4, anmfChunk(4, 4, riffChunk("VP8L", vp8lPayload(8, 8)))),
+    ],
+    [
+      "ANMF frame without a bitstream",
+      makeAnimatedWebp(4, 4, anmfChunk(4, 4, riffChunk("ALPH", [0]))),
+    ],
+    ["VP8X container without any image chunk", makeAnimatedWebp(4, 4)],
+    [
+      "truncated ANMF sub-chunk",
+      makeAnimatedWebp(
+        4,
+        4,
+        riffChunk("ANMF", concat(new Uint8Array(16), "VP8L", [0xff, 0, 0, 0])),
+      ),
+    ],
+  ])("rejects WebP %s with MALFORMED_FILE", (_label, bytes) => {
+    expect(codeOf(inspect(bytes))).toBe("MALFORMED_FILE");
+  });
+
+  it("rejects an animated WebP whose frames exceed the cumulative pixel budget", () => {
+    const frame = anmfChunk(10, 10, riffChunk("VP8L", vp8lPayload(10, 10)));
+    const within = makeAnimatedWebp(10, 10, ...Array.from({ length: 16 }, () => frame));
+    const flood = makeAnimatedWebp(10, 10, ...Array.from({ length: 17 }, () => frame));
+    expect(codeOf(inspect(within, { maxPixels: 100 }))).toBe("OK");
+    expect(inspect(flood, { maxPixels: 100 })).toMatchObject({
+      ok: false,
+      code: "IMAGE_PIXEL_FLOOD",
+      details: { totalPixels: 1700, maxTotalPixels: 1600 },
+    });
+  });
+
+  it("rejects an animated GIF whose frames exceed the cumulative pixel budget", () => {
+    expect(
+      codeOf(inspect(makeGif({ width: 10, height: 10, frames: 16 }), { maxPixels: 100 })),
+    ).toBe("OK");
+    expect(
+      codeOf(inspect(makeGif({ width: 10, height: 10, frames: 17 }), { maxPixels: 100 })),
+    ).toBe("IMAGE_PIXEL_FLOOD");
+  });
+
+  it("accepts a valid APNG and rejects an oversized fcTL frame", () => {
+    const actl = pngChunk("acTL", concat(u32be(1), u32be(0)));
+    expect(codeOf(inspect(makePng({ extraChunks: [actl, fctlChunk(1, 1)] })))).toBe("OK");
+    expect(codeOf(inspect(makePng({ extraChunks: [actl, fctlChunk(65535, 65535)] })))).toBe(
+      "IMAGE_PIXEL_FLOOD",
+    );
+    expect(codeOf(inspect(makePng({ extraChunks: [actl, fctlChunk(9000, 1)] })))).toBe(
+      "IMAGE_DIMENSIONS_EXCEEDED",
+    );
+  });
+
+  it("rejects APNG fcTL frames exceeding the cumulative pixel budget", () => {
+    const frames = (count: number) =>
+      Array.from({ length: count }, (_, index) => fctlChunk(10, 10, index));
+    expect(
+      codeOf(
+        inspect(makePng({ width: 10, height: 10, extraChunks: frames(16) }), { maxPixels: 100 }),
+      ),
+    ).toBe("OK");
+    expect(
+      codeOf(
+        inspect(makePng({ width: 10, height: 10, extraChunks: frames(17) }), { maxPixels: 100 }),
+      ),
+    ).toBe("IMAGE_PIXEL_FLOOD");
+  });
+
+  it("rejects malformed APNG fcTL chunks", () => {
+    expect(codeOf(inspect(makePng({ extraChunks: [pngChunk("fcTL", new Uint8Array(20))] })))).toBe(
+      "MALFORMED_FILE",
+    );
+    expect(codeOf(inspect(makePng({ extraChunks: [fctlChunk(0x80000000, 1)] })))).toBe(
+      "MALFORMED_FILE",
+    );
+    expect(codeOf(inspect(makePng({ extraChunks: [fctlChunk(0, 1)] })))).toBe("MALFORMED_FILE");
+  });
+});
+
+describe("Pixel math — exact beyond 2^53", () => {
+  it("rejects a PNG whose exact pixel count exceeds maxPixels even when float math rounds down", () => {
+    // 2147483645 × 8388609 = 18014400631799805 exactly, but evaluates to 18014400631799804 in float64.
+    const huge = { maxWidth: 2 ** 31, maxHeight: 2 ** 31, maxPixels: 18014400631799804 };
+    expect(2147483645 * 8388609).toBe(huge.maxPixels);
+    expect(codeOf(inspect(makePng({ width: 2147483645, height: 8388609 }), huge))).toBe(
+      "IMAGE_PIXEL_FLOOD",
+    );
+  });
+
+  it("rejects 2^31 - 1 square PNG dimensions as a pixel flood", () => {
+    expect(codeOf(inspect(makePng({ width: 2 ** 31 - 1, height: 2 ** 31 - 1 })))).toBe(
+      "IMAGE_PIXEL_FLOOD",
+    );
   });
 });

@@ -4,6 +4,29 @@ All notable changes to `blobguard` are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-21
+
+Stricter defaults: some uploads that 0.1.x accepted are now rejected (listed under **Changed**).
+
+### Security
+
+- **ZIP:** Central Directory entries must match their Local File Headers (flags, method, name, sizes, data descriptors); hidden local entries, overlapping entry data (Fifield bombs), ambiguous or misplaced EOCD records, every ZIP64 structure, and symbolic-link entries (from any host system) are rejected. The Info-ZIP Unicode Path field gets the same Zip Slip checks as the name, the compression ratio is also checked against the real archive size, and nested-archive names padded with `/`, `.` or spaces are caught.
+- **SVG:** only raster `data:` images are allowed; any URI scheme or `//` reference counts as external (also in `srcset`, SMIL values, `image-set()`); XSLT is blocked (any non-CSS `<?xml-stylesheet?>`, `<xsl:*>` roots, XSLT namespace declarations); markup that HTML and XML parse differently (`<!-->` and `--` comments, `>` in processing instructions, unknown `<!` declarations, lowercase or misplaced CDATA) is rejected; the CSS scanner now follows string, `url()` and bad-url tokens like browsers do, and no longer decodes entities inside CDATA.
+- **Images:** JPEG files are always walked through `EOI`; APNG `fcTL` and WebP `ANMF` frames are size-checked; animations may total at most `16 × maxPixels`; pixel counts are compared exactly.
+- **PDF:** also blocks `/EmbeddedFiles`, `/EF`, `/GoToE`, `/ImportData`, `/Rendition`, `/Sound`, `/Movie`, `/Named` and `/Encrypt`.
+- **`inspectFilePath`:** opens the file once without following symlinks or blocking on FIFOs, checks type and size on the open handle, and reads exactly that many bytes, so the path cannot be swapped between check and read.
+
+### Changed
+
+- Filenames containing `:` or a Windows device name (`CON.png`, `nul.tar.gz`) are rejected; `shell.php;.jpg` counts as a double extension.
+- A `declaredMime` with only parameters (`; charset=utf-8`) is a `MIME_MISMATCH`.
+- `inspectFilePath` throws for symbolic links instead of following them.
+- SVG references with schemes such as `mailto:` or `about:` are rejected when `rejectExternalReferences` is on.
+
+### Added
+
+- Prettier formatting, a Conventional Commits `commit-msg` hook (`npm run hooks:install`), `CONTRIBUTING.md`, an enforced pull request template, dependency review, OpenSSF Scorecard, Dependabot, and SHA-pinned GitHub Actions.
+
 ## [0.1.1] - 2026-12-21
 
 ### Added

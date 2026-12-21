@@ -96,8 +96,10 @@ export interface ImagePolicy {
    */
   maxHeight?: number;
   /**
-   * Maximum allowed pixel count (`width * height`). Checked before width/height so
-   * extreme pixel floods (e.g., `65535×65535`) report `IMAGE_PIXEL_FLOOD`.
+   * Maximum allowed pixel count (`width * height`) per image or animation frame. Checked
+   * before width/height so extreme pixel floods (e.g., `65535×65535`) report
+   * `IMAGE_PIXEL_FLOOD`. All frames of an animated GIF, APNG, or WebP together may hold at
+   * most `16 × maxPixels` pixels.
    *
    * @defaultValue `25_000_000`
    */
@@ -142,7 +144,8 @@ export interface ZipPolicy {
   maxCompressionRatio?: number;
   /**
    * Reject entries with `..` path segments, leading `/` or `\`, Windows drive prefixes
-   * (e.g., `C:`), or null bytes (`ZIP_PATH_TRAVERSAL`).
+   * (e.g., `C:`), null bytes, or Unix symlinks, including names carried in Info-ZIP
+   * Unicode Path extra fields (`ZIP_PATH_TRAVERSAL`).
    *
    * @defaultValue `true`
    */
@@ -442,6 +445,14 @@ export interface UploadGuard {
 // Defaults & resolved (fully-populated) policy
 // ---------------------------------------------------------------------------
 
+/** Number of bytes in a kibibyte (KiB). */
+const BYTES_PER_KIBIBYTE = 1024;
+/** Number of bytes in a mebibyte (MiB). */
+const BYTES_PER_MEBIBYTE = BYTES_PER_KIBIBYTE * BYTES_PER_KIBIBYTE;
+/** Default maximum total uncompressed size allowed for ZIP archives, in MiB. */
+const DEFAULT_ZIP_MAX_UNCOMPRESSED_MIB = 50;
+
+/** Frozen list of every MIME type supported by `blobguard`. */
 export const ALL_MIMES: readonly AllowedMime[] = Object.freeze([
   "image/png",
   "image/jpeg",
@@ -463,6 +474,7 @@ export const MIME_EXTENSIONS: Readonly<Record<AllowedMime, readonly string[]>> =
   "application/pdf": Object.freeze(["pdf"]),
 });
 
+/** Frozen, fully-populated policy object produced by `resolvePolicy`. */
 export interface ResolvedPolicy {
   readonly maxBytes: number;
   readonly minBytes: number;
@@ -497,6 +509,7 @@ export interface ResolvedPolicy {
   };
 }
 
+/** Default values applied to omitted optional fields in {@link GuardPolicy}. */
 export const DEFAULTS = Object.freeze({
   minBytes: 1,
   strictMimeMatch: true,
@@ -513,7 +526,7 @@ export const DEFAULTS = Object.freeze({
   }),
   zip: Object.freeze({
     maxEntries: 500,
-    maxUncompressedBytes: 50 * 1024 * 1024,
+    maxUncompressedBytes: DEFAULT_ZIP_MAX_UNCOMPRESSED_MIB * BYTES_PER_MEBIBYTE,
     maxCompressionRatio: 100,
     blockPathTraversal: true,
     blockEncrypted: true,
@@ -533,6 +546,7 @@ export const DEFAULTS = Object.freeze({
 // Internal inspector contract (not part of the public root export surface)
 // ---------------------------------------------------------------------------
 
+/** Outcome returned by an individual format inspector before wrapping into a {@link GuardVerdict}. */
 export type InspectorResult =
   | { ok: true; meta: VerdictMeta; warnings?: string[] }
   | {
@@ -542,4 +556,5 @@ export type InspectorResult =
       details?: Record<string, unknown>;
     };
 
+/** Function signature implemented by every format-specific inspector in `src/inspectors/`. */
 export type Inspector = (bytes: Uint8Array, policy: ResolvedPolicy) => InspectorResult;

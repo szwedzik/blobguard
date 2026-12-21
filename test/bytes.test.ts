@@ -2,80 +2,80 @@ import { describe, expect, it } from "vitest";
 import {
   LoopGuard,
   MalformedError,
-  ascii,
-  inBounds,
+  createSafeDataView,
+  encodeAscii,
   indexOfBytes,
+  isWithinBounds,
   lastIndexOfBytes,
   matchAscii,
-  matchAsciiCI,
+  matchAsciiCaseInsensitive,
   readAscii,
-  u16be,
-  u16le,
-  u24le,
-  u32be,
-  u32le,
-  u8,
-  viewOf,
+  readUint16BE,
+  readUint16LE,
+  readUint24LE,
+  readUint32BE,
+  readUint32LE,
+  readUint8,
 } from "../src/bytes.js";
 import { DEFAULTS, MIME_EXTENSIONS, ALL_MIMES } from "../src/types.js";
 
-describe("viewOf", () => {
+describe("createSafeDataView", () => {
   it("respects byteOffset/byteLength of subarray views", () => {
     const backing = new Uint8Array(64);
     for (let i = 0; i < backing.length; i++) backing[i] = i;
     const sub = backing.subarray(17, 25);
-    const view = viewOf(sub);
+    const view = createSafeDataView(sub);
     expect(view.byteOffset).toBe(17);
     expect(view.byteLength).toBe(8);
-    expect(u8(view, 0)).toBe(17);
-    expect(() => u8(view, 8)).toThrow(MalformedError);
+    expect(readUint8(view, 0)).toBe(17);
+    expect(() => readUint8(view, 8)).toThrow(MalformedError);
   });
 
   it("respects byteOffset of pooled Node Buffers", () => {
     const buf = Buffer.from([0xde, 0xad, 0xbe, 0xef]); // small Buffers come from the shared pool
-    const view = viewOf(buf);
-    expect(u32be(view, 0)).toBe(0xdeadbeef);
+    const view = createSafeDataView(buf);
+    expect(readUint32BE(view, 0)).toBe(0xdeadbeef);
   });
 });
 
 describe("integer readers", () => {
-  const view = viewOf(new Uint8Array([0x01, 0x02, 0x03, 0x04, 0x05]));
+  const view = createSafeDataView(new Uint8Array([0x01, 0x02, 0x03, 0x04, 0x05]));
 
   it("reads big- and little-endian values", () => {
-    expect(u16be(view, 0)).toBe(0x0102);
-    expect(u16le(view, 0)).toBe(0x0201);
-    expect(u24le(view, 0)).toBe(0x030201);
-    expect(u32be(view, 1)).toBe(0x02030405);
-    expect(u32le(view, 1)).toBe(0x05040302);
+    expect(readUint16BE(view, 0)).toBe(0x0102);
+    expect(readUint16LE(view, 0)).toBe(0x0201);
+    expect(readUint24LE(view, 0)).toBe(0x030201);
+    expect(readUint32BE(view, 1)).toBe(0x02030405);
+    expect(readUint32LE(view, 1)).toBe(0x05040302);
   });
 
   it("throws MalformedError on out-of-bounds, negative, or non-integer offsets", () => {
-    expect(() => u32be(view, 2)).toThrow(MalformedError);
-    expect(() => u16le(view, 4)).toThrow(MalformedError);
-    expect(() => u8(view, -1)).toThrow(MalformedError);
-    expect(() => u8(view, 0.5)).toThrow(MalformedError);
-    expect(() => u8(view, Number.NaN)).toThrow(MalformedError);
+    expect(() => readUint32BE(view, 2)).toThrow(MalformedError);
+    expect(() => readUint16LE(view, 4)).toThrow(MalformedError);
+    expect(() => readUint8(view, -1)).toThrow(MalformedError);
+    expect(() => readUint8(view, 0.5)).toThrow(MalformedError);
+    expect(() => readUint8(view, Number.NaN)).toThrow(MalformedError);
   });
 });
 
-describe("inBounds", () => {
+describe("isWithinBounds", () => {
   it("handles edges and overflow-ish values", () => {
-    expect(inBounds(10, 0, 10)).toBe(true);
-    expect(inBounds(10, 10, 0)).toBe(true);
-    expect(inBounds(10, 10, 1)).toBe(false);
-    expect(inBounds(10, 5, Number.MAX_SAFE_INTEGER)).toBe(false);
-    expect(inBounds(10, -1, 1)).toBe(false);
-    expect(inBounds(10, 0, -1)).toBe(false);
+    expect(isWithinBounds(10, 0, 10)).toBe(true);
+    expect(isWithinBounds(10, 10, 0)).toBe(true);
+    expect(isWithinBounds(10, 10, 1)).toBe(false);
+    expect(isWithinBounds(10, 5, Number.MAX_SAFE_INTEGER)).toBe(false);
+    expect(isWithinBounds(10, -1, 1)).toBe(false);
+    expect(isWithinBounds(10, 0, -1)).toBe(false);
   });
 });
 
 describe("ASCII helpers", () => {
-  const bytes = ascii("Hello <SVG> World");
+  const bytes = encodeAscii("Hello <SVG> World");
 
   it("matches exact and case-insensitive ASCII", () => {
     expect(matchAscii(bytes, 0, "Hello")).toBe(true);
     expect(matchAscii(bytes, 0, "hello")).toBe(false);
-    expect(matchAsciiCI(bytes, 6, "<svg>")).toBe(true);
+    expect(matchAsciiCaseInsensitive(bytes, 6, "<svg>")).toBe(true);
     expect(matchAscii(bytes, 15, "World")).toBe(false); // out of bounds => false, not throw
   });
 
@@ -84,19 +84,19 @@ describe("ASCII helpers", () => {
     expect(() => readAscii(bytes, 15, 5)).toThrow(MalformedError);
   });
 
-  it("rejects non-ASCII input to ascii()", () => {
-    expect(() => ascii("żółw")).toThrow(TypeError);
+  it("rejects non-ASCII input to encodeAscii()", () => {
+    expect(() => encodeAscii("żółw")).toThrow(TypeError);
   });
 
   it("searches forward and backward", () => {
-    const hay = ascii("abcXYZabcXYZ");
-    expect(indexOfBytes(hay, ascii("XYZ"))).toBe(3);
-    expect(indexOfBytes(hay, ascii("XYZ"), 4)).toBe(9);
-    expect(indexOfBytes(hay, ascii("XYZ"), 4, 11)).toBe(-1);
-    expect(lastIndexOfBytes(hay, ascii("abc"))).toBe(6);
-    expect(lastIndexOfBytes(hay, ascii("abc"), 5)).toBe(0);
-    expect(lastIndexOfBytes(hay, ascii("abc"), 5, 1)).toBe(-1);
-    expect(indexOfBytes(hay, ascii("nope"))).toBe(-1);
+    const hay = encodeAscii("abcXYZabcXYZ");
+    expect(indexOfBytes(hay, encodeAscii("XYZ"))).toBe(3);
+    expect(indexOfBytes(hay, encodeAscii("XYZ"), 4)).toBe(9);
+    expect(indexOfBytes(hay, encodeAscii("XYZ"), 4, 11)).toBe(-1);
+    expect(lastIndexOfBytes(hay, encodeAscii("abc"))).toBe(6);
+    expect(lastIndexOfBytes(hay, encodeAscii("abc"), 5)).toBe(0);
+    expect(lastIndexOfBytes(hay, encodeAscii("abc"), 5, 1)).toBe(-1);
+    expect(indexOfBytes(hay, encodeAscii("nope"))).toBe(-1);
   });
 });
 

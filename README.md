@@ -18,7 +18,7 @@ Zero-dependency, universal TypeScript pre-flight security validator for untruste
 - **Universal runtime** — the root entrypoint (`blobguard`) contains zero `node:*` imports (enforced by both `tsconfig.universal.json` and `scripts/verify-dist.mjs`). Runs identically in Node.js 18+, Bun, Deno, Cloudflare Workers, and browsers.
 - **Fail-closed & bounded** — malformed headers, truncated buffers, ZIP64 sentinels, invalid UTF-8, and excessive chunk/segment loops are rejected deterministically. Zero backtracking regexes run on untrusted content.
 - **Pooled `Buffer` safe** — every `DataView` is constructed strictly over `(bytes.buffer, bytes.byteOffset, bytes.byteLength)`, so `.subarray()` slices and pooled Node `Buffer` instances cannot escape their view.
-- **Pre-read size gates** — `inspectBlob` checks `blob.size` before calling `arrayBuffer()`; `blobguard/node`'s `inspectFilePath` checks `stat().size` before opening or reading from disk.
+- **Pre-read size gates** — `inspectBlob` checks `blob.size` before calling `arrayBuffer()`; `blobguard/node`'s `inspectFilePath` opens the file without following symlinks and checks `fstat().size` on the handle before reading from disk.
 
 ---
 
@@ -36,14 +36,14 @@ Dual ESM and CommonJS builds with full TypeScript declarations (`.d.ts` and `.d.
 
 Every call runs these six stages in strict order and stops on the first failure:
 
-| Stage | Check | Rejection Codes |
-| :--- | :--- | :--- |
-| **1** | **Pre-read size gate** (`inspectBlob` / `inspectFilePath` only) — checks `blob.size` or `stat().size` before loading bytes into RAM. | `EMPTY_FILE`, `FILE_TOO_SMALL`, `FILE_TOO_LARGE` |
-| **2** | **Byte size gate** — re-checks actual `bytes.byteLength` so a lying `Blob.size` cannot bypass limits. | `EMPTY_FILE`, `FILE_TOO_SMALL`, `FILE_TOO_LARGE` |
-| **3** | **Filename hygiene** — checks length, null/control/BiDi characters, lone surrogates, path separators, `..`, trailing dots, and dangerous double extensions. | `UNSAFE_FILENAME` |
-| **4** | **Magic-byte sniffing** — identifies the true type solely from bytes (never trusts `Content-Type` or extensions). | `UNSUPPORTED_TYPE` |
-| **5** | **Allowlist & consistency** — checks `policy.allow`, normalized `declaredMime` (strips `;params`, maps `image/jpg` → `image/jpeg`), and canonical file extensions. | `DISALLOWED_MIME`, `MIME_MISMATCH`, `EXTENSION_MISMATCH` |
-| **6** | **Format inspector** — runs the bounded binary or token scanner for the detected MIME type. | `MALFORMED_FILE`, format-specific codes |
+| Stage | Check                                                                                                                                                                                  | Rejection Codes                                          |
+| :---- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------- |
+| **1** | **Pre-read size gate** (`inspectBlob` / `inspectFilePath` only) — checks `blob.size` or the open handle's `fstat().size` before loading bytes into RAM.                                | `EMPTY_FILE`, `FILE_TOO_SMALL`, `FILE_TOO_LARGE`         |
+| **2** | **Byte size gate** — re-checks actual `bytes.byteLength` so a lying `Blob.size` cannot bypass limits.                                                                                  | `EMPTY_FILE`, `FILE_TOO_SMALL`, `FILE_TOO_LARGE`         |
+| **3** | **Filename hygiene** — checks length, null/control/BiDi characters, lone surrogates, path separators, `:`, `..`, trailing dots, Windows device names, and dangerous double extensions. | `UNSAFE_FILENAME`                                        |
+| **4** | **Magic-byte sniffing** — identifies the true type solely from bytes (never trusts `Content-Type` or extensions).                                                                      | `UNSUPPORTED_TYPE`                                       |
+| **5** | **Allowlist & consistency** — checks `policy.allow`, normalized `declaredMime` (strips `;params`, maps `image/jpg` → `image/jpeg`), and canonical file extensions.                     | `DISALLOWED_MIME`, `MIME_MISMATCH`, `EXTENSION_MISMATCH` |
+| **6** | **Format inspector** — runs the bounded binary or token scanner for the detected MIME type.                                                                                            | `MALFORMED_FILE`, format-specific codes                  |
 
 ---
 
@@ -112,7 +112,7 @@ const app = express();
 app.post("/upload", upload.single("file"), async (req, res) => {
   if (!req.file) return res.status(400).json({ error: "Missing upload" });
 
-  // Checks fs.stat().size BEFORE opening or reading bytes from disk.
+  // Opens without following symlinks and checks the size BEFORE reading bytes from disk.
   const verdict = await inspectFilePath(docGuard, req.file.path, {
     filename: req.file.originalname,
     declaredMime: req.file.mimetype,
@@ -199,20 +199,20 @@ if (verdict.ok) {
 
 ## Supported Formats & Threat Coverage
 
-| Format | MIME | Magic Bytes | What `blobguard` Validates & Blocks |
-| :--- | :--- | :--- | :--- |
-| **PNG** | `image/png` | `89 50 4E 47 0D 0A 1A 0A` | `IHDR` length/dimensions, pixel-flood & dimension caps, bounded chunk walk to `IEND`, duplicate `IHDR`, optional trailing polyglot data. |
-| **JPEG** | `image/jpeg` | `FF D8 FF` | Bounded marker walk (blocks zero-length and looping segments), `SOFn` dimension & pixel-flood caps, optional scan walk to `EOI` for trailing data. |
-| **WebP** | `image/webp` | `RIFF....WEBP` | `RIFF` container bounds, `VP8 ` (lossy), `VP8L` (lossless), `VP8X` (extended 24-bit canvas), plus nested bitstream and `ANMF` frame dimension checks. |
-| **GIF** | `image/gif` | `GIF87a` / `GIF89a` | Logical screen & per-frame dimensions, bounded extension/sub-block/frame walk to trailer (`0x3B`), optional trailing data. |
-| **ZIP** | `application/zip` | `50 4B 03 04` / `50 4B 05 06` | Raw EOCD + Central Directory parsing (**never decompresses**): entry count cap, total uncompressed cap, per-entry & aggregate bomb ratios, Zip Slip (`../`, leading `/`, Windows drives, null bytes), encrypted entries, nested archives (`.zip`, `.tar`, `.gz`, `.tgz`, `.rar`, `.7z`, `.jar`, `.apk`), ZIP64 fail-closed rejection. |
-| **SVG** | `image/svg+xml` | Valid UTF-8 + `<svg` root | Fatal UTF-8 decode, linear XML/HTML scanner with HTML/XML entity & CSS escape decoding: blocks `<script>`, `<foreignObject>`, `<iframe>`, `<embed>`, `<object>`, `on*` handlers, SMIL script animations, `javascript:`/`vbscript:`/`data:text/html` URIs, `<!DOCTYPE>`/`<!ENTITY>` (XXE), and external `http:`/`https:`/`//` references. |
-| **PDF** | `application/pdf` | `%PDF-` (first 1024 bytes) | `%PDF-X.Y` header and trailing `%%EOF` check, plus linear `#XX` hex-escape-aware scan blocking `/JavaScript`, `/JS`, `/OpenAction`, `/AA`, `/Launch`, `/EmbeddedFile`, `/RichMedia`, `/XFA`, `/SubmitForm`, and `/GoToR`. |
+| Format   | MIME              | Magic Bytes                   | What `blobguard` Validates & Blocks                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| :------- | :---------------- | :---------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **PNG**  | `image/png`       | `89 50 4E 47 0D 0A 1A 0A`     | `IHDR` length/dimensions, pixel-flood & dimension caps, APNG `fcTL` frame and cumulative frame-pixel caps, bounded chunk walk to `IEND`, duplicate `IHDR`, optional trailing polyglot data.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| **JPEG** | `image/jpeg`      | `FF D8 FF`                    | Bounded marker walk through `EOI` (blocks zero-length and looping segments, multiple `SOFn`, missing `SOS`/`EOI`), `SOFn` dimension & pixel-flood caps, trailing data after `EOI`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| **WebP** | `image/webp`      | `RIFF....WEBP`                | `RIFF` container bounds, `VP8 ` (lossy), `VP8L` (lossless), `VP8X` (extended 24-bit canvas), plus nested bitstream, `ANMF` frame and `ANMF` sub-chunk bitstream dimension checks and cumulative frame-pixel caps.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| **GIF**  | `image/gif`       | `GIF87a` / `GIF89a`           | Logical screen, per-frame and cumulative frame-pixel dimensions, bounded extension/sub-block/frame walk to trailer (`0x3B`), optional trailing data.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| **ZIP**  | `application/zip` | `50 4B 03 04` / `50 4B 05 06` | Raw EOCD + Central Directory parsing (**never decompresses**): entry count cap, total uncompressed cap, per-entry, aggregate & whole-archive bomb ratios, Central Directory ↔ Local File Header consistency, overlapping-entry (Fifield) bombs, orphan local headers, ambiguous EOCDs, Zip Slip (`../`, leading `/`, Windows drives, null bytes, symlink entries from any host system, Info-ZIP Unicode Path names), encrypted entries, nested archives (`.zip`, `.tar`, `.gz`, `.tgz`, `.rar`, `.7z`, `.jar`, `.apk`), ZIP64 fail-closed rejection (sentinels, extra fields, EOCD locator).                                                                                                                            |
+| **SVG**  | `image/svg+xml`   | Valid UTF-8 + `<svg` root     | Fatal UTF-8 decode, linear XML/HTML scanner with HTML/XML entity & CSS escape decoding: blocks `<script>`, `<foreignObject>`, `<iframe>`, `<embed>`, `<object>`, `on*` handlers, SMIL script animations, XSLT (any non-CSS `<?xml-stylesheet?>`, `<xsl:stylesheet>`, XSLT namespace declarations), `javascript:`/`vbscript:` URIs and every `data:` URI except raster images, `<!DOCTYPE>`/`<!ENTITY>` (XXE), markup that HTML and XML parse differently (`--` or `<!-->` comments, `>` inside processing instructions, unknown `<!` declarations, lowercase or misplaced CDATA), and any external reference (any URI scheme, `//host`) in attributes, SMIL values, `srcset`, CSS `url()`, `image-set()` and `@import`. |
+| **PDF**  | `application/pdf` | `%PDF-` (first 1024 bytes)    | `%PDF-X.Y` header and trailing `%%EOF` check, plus linear `#XX` hex-escape-aware scan blocking `/JavaScript`, `/JS`, `/OpenAction`, `/AA`, `/Launch`, `/EmbeddedFile(s)`, `/EF`, `/RichMedia`, `/XFA`, `/SubmitForm`, `/GoToR`, `/GoToE`, `/ImportData`, `/Rendition`, `/Sound`, `/Movie`, `/Named`, and `/Encrypt`.                                                                                                                                                                                                                                                                                                                                                                                                    |
 
 ### Non-Goals & Defense-in-Depth
 
 - **Not an antivirus / malware signature scanner.** Pair with ClamAV or EDR scanning when accepting general documents or archives from untrusted users.
-- **No decompression of PDF `/ObjStm` streams or ZIP payloads.** `blobguard` v0.1 stays fast and bounded by avoiding zlib decompression entirely; use a downstream PDF sanitizer if compressed object streams must be rewritten.
+- **No decompression of PDF `/ObjStm` streams or ZIP payloads.** `blobguard` v0.1 stays fast and bounded by avoiding zlib decompression entirely; the PDF scan reads raw bytes, so names inside compressed PDF 1.5+ `/ObjStm` object streams are not seen. Use a downstream PDF sanitizer if compressed object streams must be rewritten.
 - **Read-only inspection.** `blobguard` never mutates, strips metadata from, sanitizes, or re-encodes files. Continue to re-encode raster avatars downstream, serve user uploads from an isolated domain with `Content-Disposition: attachment` and strict `Content-Security-Policy`, and extract archives with safe path checks.
 
 ---
@@ -221,29 +221,29 @@ if (verdict.ok) {
 
 `createGuard(policy)` validates configuration eagerly (throwing `RangeError` or `TypeError` on invalid limits) and returns an immutable `UploadGuard`.
 
-| Option | Type | Default | Description |
-| :--- | :--- | :--- | :--- |
-| `maxBytes` | `number` | *Required* | Maximum file size in bytes (finite, `> 0`). |
-| `minBytes` | `number` | `1` | Minimum file size in bytes (finite, `>= 0`, `<= maxBytes`). |
-| `allow` | `readonly AllowedMime[]` | *Required* | Non-empty allowlist of permitted MIME types. |
-| `strictMimeMatch` | `boolean` | `true` | Reject mismatches between `declaredMime` and detected MIME. |
-| `strictExtensionMatch` | `boolean` | `true` | Reject mismatches between filename extension and detected MIME. |
-| `filename.blockDoubleExtensions` | `boolean` | `true` | Reject dangerous inner extensions (e.g., `.php.jpg`, `.exe.png`). |
-| `filename.maxLength` | `number` | `255` | Maximum filename length (positive integer). |
-| `image.maxWidth` | `number` | `8192` | Maximum image width in pixels. |
-| `image.maxHeight` | `number` | `8192` | Maximum image height in pixels. |
-| `image.maxPixels` | `number` | `25_000_000` | Maximum `width * height` (checked before width/height). |
-| `image.rejectTrailingData` | `boolean` | `false` | Reject bytes after `IEND` / `EOI` / `RIFF` end / GIF trailer (otherwise warns). |
-| `zip.maxEntries` | `number` | `500` | Maximum Central Directory entries (positive integer). |
-| `zip.maxUncompressedBytes` | `number` | `52_428_800` | Maximum total declared uncompressed size (50 MiB). |
-| `zip.maxCompressionRatio` | `number` | `100` | Maximum `uncompressed / compressed` ratio (entries & aggregate `> 4 KiB`). |
-| `zip.blockPathTraversal` | `boolean` | `true` | Block `..`, leading `/` or `\`, Windows drives, and null bytes. |
-| `zip.blockEncrypted` | `boolean` | `true` | Block encrypted flag bits 0/6 and WinZip AES method 99. |
-| `zip.blockNestedArchives` | `boolean` | `true` | Block nested `.zip`, `.tar`, `.gz`, `.tgz`, `.rar`, `.7z`, `.jar`, `.apk`. |
-| `svg.rejectActiveContent` | `boolean` | `true` | Block active elements, `on*` attributes, SMIL scripts, and active URIs. |
-| `svg.rejectExternalReferences` | `boolean` | `true` | Block `http:`, `https:`, and `//` in attributes, CSS `url()`, `@import`, PIs. |
-| `svg.rejectDtd` | `boolean` | `true` | Block `<!DOCTYPE>` and `<!ENTITY>` declarations. |
-| `pdf.rejectActiveContent` | `boolean` | `true` | Block active PDF name tokens (with `#XX` hex-escape normalization). |
+| Option                           | Type                     | Default      | Description                                                                                                                                  |
+| :------------------------------- | :----------------------- | :----------- | :------------------------------------------------------------------------------------------------------------------------------------------- |
+| `maxBytes`                       | `number`                 | _Required_   | Maximum file size in bytes (finite, `> 0`).                                                                                                  |
+| `minBytes`                       | `number`                 | `1`          | Minimum file size in bytes (finite, `>= 0`, `<= maxBytes`).                                                                                  |
+| `allow`                          | `readonly AllowedMime[]` | _Required_   | Non-empty allowlist of permitted MIME types.                                                                                                 |
+| `strictMimeMatch`                | `boolean`                | `true`       | Reject mismatches between `declaredMime` and detected MIME.                                                                                  |
+| `strictExtensionMatch`           | `boolean`                | `true`       | Reject mismatches between filename extension and detected MIME.                                                                              |
+| `filename.blockDoubleExtensions` | `boolean`                | `true`       | Reject dangerous inner extensions (e.g., `.php.jpg`, `.exe.png`).                                                                            |
+| `filename.maxLength`             | `number`                 | `255`        | Maximum filename length (positive integer).                                                                                                  |
+| `image.maxWidth`                 | `number`                 | `8192`       | Maximum image width in pixels.                                                                                                               |
+| `image.maxHeight`                | `number`                 | `8192`       | Maximum image height in pixels.                                                                                                              |
+| `image.maxPixels`                | `number`                 | `25_000_000` | Maximum `width * height` per image or frame (checked before width/height). Animated GIF/APNG/WebP frames may total at most `16 × maxPixels`. |
+| `image.rejectTrailingData`       | `boolean`                | `false`      | Reject bytes after `IEND` / `EOI` / `RIFF` end / GIF trailer (otherwise warns).                                                              |
+| `zip.maxEntries`                 | `number`                 | `500`        | Maximum Central Directory entries (positive integer).                                                                                        |
+| `zip.maxUncompressedBytes`       | `number`                 | `52_428_800` | Maximum total declared uncompressed size (50 MiB).                                                                                           |
+| `zip.maxCompressionRatio`        | `number`                 | `100`        | Maximum `uncompressed / compressed` ratio (entries & aggregate `> 4 KiB`).                                                                   |
+| `zip.blockPathTraversal`         | `boolean`                | `true`       | Block `..`, leading `/` or `\`, Windows drives, null bytes (name and Unicode Path field), and symlink entries.                               |
+| `zip.blockEncrypted`             | `boolean`                | `true`       | Block encrypted flag bits 0/6 and WinZip AES method 99.                                                                                      |
+| `zip.blockNestedArchives`        | `boolean`                | `true`       | Block nested `.zip`, `.tar`, `.gz`, `.tgz`, `.rar`, `.7z`, `.jar`, `.apk`.                                                                   |
+| `svg.rejectActiveContent`        | `boolean`                | `true`       | Block active elements, `on*` attributes, SMIL scripts, and active URIs.                                                                      |
+| `svg.rejectExternalReferences`   | `boolean`                | `true`       | Block any URI scheme and `//` in URI attributes, SMIL values, CSS `url()`/`image-set()`, `@import`, PIs.                                     |
+| `svg.rejectDtd`                  | `boolean`                | `true`       | Block `<!DOCTYPE>` and `<!ENTITY>` declarations.                                                                                             |
+| `pdf.rejectActiveContent`        | `boolean`                | `true`       | Block active PDF name tokens (with `#XX` hex-escape normalization).                                                                          |
 
 ### Verdict Shape
 
@@ -253,9 +253,9 @@ type GuardVerdict = GuardAcceptance | GuardRejection;
 interface GuardAcceptance {
   ok: true;
   detectedMime: AllowedMime;
-  extension: string;       // Canonical lowercase extension without dot (e.g. "png", "jpg")
+  extension: string; // Canonical lowercase extension without dot (e.g. "png", "jpg")
   size: number;
-  safeFilename?: string;   // Trimmed filename when context.filename / File.name was provided
+  safeFilename?: string; // Trimmed filename when context.filename / File.name was provided
   meta: {
     width?: number;
     height?: number;
@@ -277,13 +277,13 @@ interface GuardRejection {
 
 ### Rejection Codes
 
-| Category | Codes |
-| :--- | :--- |
+| Category        | Codes                                                                                                                                                               |
+| :-------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **Size & Type** | `EMPTY_FILE`, `FILE_TOO_SMALL`, `FILE_TOO_LARGE`, `UNSUPPORTED_TYPE`, `DISALLOWED_MIME`, `MIME_MISMATCH`, `EXTENSION_MISMATCH`, `UNSAFE_FILENAME`, `MALFORMED_FILE` |
-| **Images** | `IMAGE_DIMENSIONS_EXCEEDED`, `IMAGE_PIXEL_FLOOD`, `TRAILING_DATA_DETECTED` |
-| **ZIP** | `ZIP_TOO_MANY_ENTRIES`, `ZIP_UNCOMPRESSED_TOO_LARGE`, `ZIP_BOMB_RATIO`, `ZIP_PATH_TRAVERSAL`, `ZIP_ENCRYPTED_ENTRY`, `ZIP_NESTED_ARCHIVE` |
-| **SVG** | `SVG_ACTIVE_CONTENT`, `SVG_EXTERNAL_REFERENCE`, `SVG_DTD_DISALLOWED` |
-| **PDF** | `PDF_ACTIVE_CONTENT` |
+| **Images**      | `IMAGE_DIMENSIONS_EXCEEDED`, `IMAGE_PIXEL_FLOOD`, `TRAILING_DATA_DETECTED`                                                                                          |
+| **ZIP**         | `ZIP_TOO_MANY_ENTRIES`, `ZIP_UNCOMPRESSED_TOO_LARGE`, `ZIP_BOMB_RATIO`, `ZIP_PATH_TRAVERSAL`, `ZIP_ENCRYPTED_ENTRY`, `ZIP_NESTED_ARCHIVE`                           |
+| **SVG**         | `SVG_ACTIVE_CONTENT`, `SVG_EXTERNAL_REFERENCE`, `SVG_DTD_DISALLOWED`                                                                                                |
+| **PDF**         | `PDF_ACTIVE_CONTENT`                                                                                                                                                |
 
 ---
 

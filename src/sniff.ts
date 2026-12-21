@@ -5,110 +5,197 @@
  * Runtime-agnostic, linear-time, no regexes.
  */
 
-import { ascii, indexOfBytes, matchAscii, matchAsciiCI, matchBytes } from "./bytes.js";
+import {
+  encodeAscii,
+  indexOfBytes,
+  matchAscii,
+  matchAsciiCaseInsensitive,
+  matchBytes,
+} from "./bytes.js";
 import type { AllowedMime } from "./types.js";
 
+/** 8-byte PNG file signature (`\x89PNG\r\n\x1a\n`). */
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
+/** 3-byte JPEG Start-of-Image marker prefix (`FF D8 FF`). */
 const JPEG_SOI = [0xff, 0xd8, 0xff] as const;
+/** ZIP Local File Header signature (`PK\x03\x04`). */
 const ZIP_LOCAL = [0x50, 0x4b, 0x03, 0x04] as const;
+/** ZIP End-of-Central-Directory signature (`PK\x05\x06`, empty archives). */
 const ZIP_EOCD = [0x50, 0x4b, 0x05, 0x06] as const;
+/** 3-byte UTF-8 Byte Order Mark (`EF BB BF`). */
 const UTF8_BOM = [0xef, 0xbb, 0xbf] as const;
 
-const PDF_MAGIC = ascii("%PDF-");
-const PI_END = ascii("?>");
-const COMMENT_END = ascii("-->");
+/** Byte offset of the `"WEBP"` FourCC signature inside a RIFF/WebP header. */
+const WEBP_FOURCC_OFFSET = 8;
+/** Minimum byte offset where `%PDF-` is still valid when scanning the header window. */
+const PDF_HEADER_PREFIX_ADJUST = 1;
 
-/** `%PDF-` must START within the first 1024 bytes. */
+/** XML whitespace byte values per XML 1.0 §2.3. */
+const BYTE_TAB = 0x09;
+const BYTE_LF = 0x0a;
+const BYTE_CR = 0x0d;
+const BYTE_SPACE = 0x20;
+/** Structural delimiter byte values scanned in SVG prologs. */
+const BYTE_DOUBLE_QUOTE = 0x22;
+const BYTE_SINGLE_QUOTE = 0x27;
+const BYTE_SLASH = 0x2f;
+const BYTE_LESS_THAN = 0x3c;
+const BYTE_GREATER_THAN = 0x3e;
+const BYTE_LEFT_BRACKET = 0x5b;
+const BYTE_RIGHT_BRACKET = 0x5d;
+
+/** Length of `"<?"` opening an XML processing instruction. */
+const XML_PI_OPEN_LENGTH = 2;
+/** Length of `"<!--"` opening an XML comment. */
+const XML_COMMENT_OPEN_LENGTH = 4;
+/** Length of `"<!DOCTYPE"` prefix. */
+const DOCTYPE_PREFIX_LENGTH = 9;
+/** Length of `"<svg"` opening tag prefix. */
+const SVG_TAG_PREFIX_LENGTH = 4;
+
+const PDF_MAGIC = encodeAscii("%PDF-");
+const PROCESSING_INSTRUCTION_END = encodeAscii("?>");
+const COMMENT_END = encodeAscii("-->");
+
+/** Maximum byte offset at which `%PDF-` may start within a file. */
 export const PDF_HEADER_WINDOW = 1024;
 
-/** Maximum prolog items (XML decl, PIs, comments, doctype) before the SVG root. */
+/** Maximum prolog items (XML decl, PIs, comments, doctype) allowed before the SVG root element. */
 const MAX_SVG_PROLOG_ITEMS = 256;
 
-/** Offset of `%PDF-` if it starts within the first 1024 bytes, else -1. */
+/**
+ * Find the starting byte offset of `%PDF-` if it begins within the first {@link PDF_HEADER_WINDOW} bytes.
+ *
+ * @param bytes - Input byte buffer to scan.
+ * @returns The zero-based offset of `%PDF-`, or `-1` if absent from the header window.
+ */
 export function findPdfHeader(bytes: Uint8Array): number {
-  const to = Math.min(bytes.length, PDF_HEADER_WINDOW - 1 + PDF_MAGIC.length);
-  return indexOfBytes(bytes, PDF_MAGIC, 0, to);
+  const searchEndOffset = Math.min(
+    bytes.length,
+    PDF_HEADER_WINDOW - PDF_HEADER_PREFIX_ADJUST + PDF_MAGIC.length,
+  );
+  return indexOfBytes(bytes, PDF_MAGIC, 0, searchEndOffset);
 }
 
+/**
+ * Detect one of the supported MIME types strictly from magic bytes and document structure.
+ *
+ * A `%PDF-` signature at offset `0` takes precedence over SVG. Otherwise SVG is tested before
+ * scanning later offsets for `%PDF-`, ensuring an SVG smuggling `%PDF-` inside a comment still
+ * undergoes SVG active-content checks.
+ *
+ * @param bytes - Untrusted file bytes to classify.
+ * @returns The detected {@link AllowedMime}, or `undefined` if unrecognized.
+ */
 export function sniff(bytes: Uint8Array): AllowedMime | undefined {
   if (matchBytes(bytes, 0, PNG_SIGNATURE)) return "image/png";
   if (matchBytes(bytes, 0, JPEG_SOI)) return "image/jpeg";
   if (matchAscii(bytes, 0, "GIF87a") || matchAscii(bytes, 0, "GIF89a")) return "image/gif";
-  if (matchAscii(bytes, 0, "RIFF") && matchAscii(bytes, 8, "WEBP")) return "image/webp";
+  if (matchAscii(bytes, 0, "RIFF") && matchAscii(bytes, WEBP_FOURCC_OFFSET, "WEBP"))
+    return "image/webp";
   if (matchBytes(bytes, 0, ZIP_LOCAL) || matchBytes(bytes, 0, ZIP_EOCD)) return "application/zip";
-  // PDF at offset 0 wins; otherwise prefer SVG so that an SVG smuggling a
-  // `%PDF-` marker in a comment is still subjected to SVG active-content checks.
   if (matchBytes(bytes, 0, PDF_MAGIC)) return "application/pdf";
   if (looksLikeSvg(bytes)) return "image/svg+xml";
   if (findPdfHeader(bytes) >= 0) return "application/pdf";
   return undefined;
 }
 
-function isXmlWhitespace(b: number | undefined): boolean {
-  return b === 0x20 || b === 0x09 || b === 0x0a || b === 0x0d;
-}
-
-function skipWhitespace(bytes: Uint8Array, i: number): number {
-  while (i < bytes.length && isXmlWhitespace(bytes[i])) i++;
-  return i;
+/**
+ * Check whether `byte` is an XML 1.0 whitespace character (`SP`, `HT`, `LF`, `CR`).
+ *
+ * @param byte - Byte value at the current scanner offset, or `undefined` at EOF.
+ * @returns `true` if `byte` is XML whitespace, otherwise `false`.
+ */
+function isXmlWhitespace(byte: number | undefined): boolean {
+  return byte === BYTE_SPACE || byte === BYTE_TAB || byte === BYTE_LF || byte === BYTE_CR;
 }
 
 /**
- * Skip a `<!DOCTYPE ...>` declaration starting at `start`, honouring quoted
- * strings and an internal subset `[...]`. Returns the index just past `>` or -1.
+ * Advance past consecutive XML whitespace bytes starting at `offset`.
+ *
+ * @param bytes - Input byte buffer.
+ * @param offset - Starting scan position.
+ * @returns The index of the first non-whitespace byte, or `bytes.length`.
  */
-function skipDoctype(bytes: Uint8Array, start: number): number {
-  let i = start + 9; // "<!DOCTYPE".length
-  let depth = 0;
-  let quote = 0;
-  for (; i < bytes.length; i++) {
-    const b = bytes[i] as number;
-    if (quote !== 0) {
-      if (b === quote) quote = 0;
-    } else if (b === 0x22 || b === 0x27) {
-      quote = b;
-    } else if (b === 0x5b) {
-      depth++;
-    } else if (b === 0x5d) {
-      if (depth > 0) depth--;
-    } else if (b === 0x3e && depth === 0) {
-      return i + 1;
+function skipWhitespace(bytes: Uint8Array, offset: number): number {
+  let cursor = offset;
+  while (cursor < bytes.length && isXmlWhitespace(bytes[cursor])) {
+    cursor++;
+  }
+  return cursor;
+}
+
+/**
+ * Skip a `<!DOCTYPE ...>` declaration starting at `startOffset`, honoring quoted
+ * strings and an internal subset `[...]`.
+ *
+ * @param bytes - Input byte buffer.
+ * @param startOffset - Offset of the leading `<` in `<!DOCTYPE`.
+ * @returns The index immediately after the closing `>`, or `-1` if unterminated.
+ */
+function skipDoctype(bytes: Uint8Array, startOffset: number): number {
+  let cursor = startOffset + DOCTYPE_PREFIX_LENGTH;
+  let bracketDepth = 0;
+  let activeQuote = 0;
+  for (; cursor < bytes.length; cursor++) {
+    const byte = bytes[cursor] as number;
+    if (activeQuote !== 0) {
+      if (byte === activeQuote) activeQuote = 0;
+    } else if (byte === BYTE_DOUBLE_QUOTE || byte === BYTE_SINGLE_QUOTE) {
+      activeQuote = byte;
+    } else if (byte === BYTE_LEFT_BRACKET) {
+      bracketDepth++;
+    } else if (byte === BYTE_RIGHT_BRACKET) {
+      if (bracketDepth > 0) bracketDepth--;
+    } else if (byte === BYTE_GREATER_THAN && bracketDepth === 0) {
+      return cursor + 1;
     }
   }
   return -1;
 }
 
 /**
- * True if the bytes look like an SVG document: optional UTF-8 BOM, whitespace,
- * XML declaration / processing instructions, comments and a DOCTYPE, followed
- * by a root element named `svg` (ASCII case-insensitive).
+ * Check whether `bytes` resemble an SVG document after an optional UTF-8 BOM and XML prolog.
  *
- * Full UTF-8 validation happens in the SVG inspector (→ MALFORMED_FILE).
+ * Accepts leading whitespace, XML declarations, processing instructions, comments, and a
+ * `DOCTYPE` declaration, followed by a root `<svg` element (ASCII case-insensitive).
+ * Full UTF-8 validation is deferred to the SVG inspector (which reports `MALFORMED_FILE`).
+ *
+ * @param bytes - Input byte buffer to examine.
+ * @returns `true` if the byte stream starts like an SVG document, otherwise `false`.
  */
 export function looksLikeSvg(bytes: Uint8Array): boolean {
-  let i = matchBytes(bytes, 0, UTF8_BOM) ? UTF8_BOM.length : 0;
+  let offset = matchBytes(bytes, 0, UTF8_BOM) ? UTF8_BOM.length : 0;
 
-  for (let items = 0; items < MAX_SVG_PROLOG_ITEMS; items++) {
-    i = skipWhitespace(bytes, i);
-    if (i >= bytes.length || bytes[i] !== 0x3c /* < */) return false;
+  for (let prologItemCount = 0; prologItemCount < MAX_SVG_PROLOG_ITEMS; prologItemCount++) {
+    offset = skipWhitespace(bytes, offset);
+    if (offset >= bytes.length || bytes[offset] !== BYTE_LESS_THAN) return false;
 
-    let next: number;
-    if (matchAscii(bytes, i, "<?")) {
-      const end = indexOfBytes(bytes, PI_END, i + 2);
-      next = end < 0 ? -1 : end + PI_END.length;
-    } else if (matchAscii(bytes, i, "<!--")) {
-      const end = indexOfBytes(bytes, COMMENT_END, i + 4);
-      next = end < 0 ? -1 : end + COMMENT_END.length;
-    } else if (matchAsciiCI(bytes, i, "<!doctype")) {
-      next = skipDoctype(bytes, i);
+    let nextOffset: number;
+    if (matchAscii(bytes, offset, "<?")) {
+      const endOffset = indexOfBytes(
+        bytes,
+        PROCESSING_INSTRUCTION_END,
+        offset + XML_PI_OPEN_LENGTH,
+      );
+      nextOffset = endOffset < 0 ? -1 : endOffset + PROCESSING_INSTRUCTION_END.length;
+    } else if (matchAscii(bytes, offset, "<!--")) {
+      const endOffset = indexOfBytes(bytes, COMMENT_END, offset + XML_COMMENT_OPEN_LENGTH);
+      nextOffset = endOffset < 0 ? -1 : endOffset + COMMENT_END.length;
+    } else if (matchAsciiCaseInsensitive(bytes, offset, "<!doctype")) {
+      nextOffset = skipDoctype(bytes, offset);
     } else {
-      if (!matchAsciiCI(bytes, i, "<svg")) return false;
-      const after = bytes[i + 4];
-      return isXmlWhitespace(after) || after === 0x3e /* > */ || after === 0x2f; /* / */
+      if (!matchAsciiCaseInsensitive(bytes, offset, "<svg")) return false;
+      const followingByte = bytes[offset + SVG_TAG_PREFIX_LENGTH];
+      return (
+        isXmlWhitespace(followingByte) ||
+        followingByte === BYTE_GREATER_THAN ||
+        followingByte === BYTE_SLASH
+      );
     }
 
-    if (next <= i) return false; // unterminated construct (or no progress) → not SVG
-    i = next;
+    if (nextOffset <= offset) return false;
+    offset = nextOffset;
   }
   return false;
 }

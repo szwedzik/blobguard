@@ -59,6 +59,15 @@ describe("PDF — active content detection", () => {
     "/XFA",
     "/SubmitForm",
     "/GoToR",
+    "/EF",
+    "/EmbeddedFiles",
+    "/GoToE",
+    "/ImportData",
+    "/Encrypt",
+    "/Rendition",
+    "/Sound",
+    "/Movie",
+    "/Named",
   ])("blocks dangerous PDF name token %s with PDF_ACTIVE_CONTENT", (token) => {
     const pdf = makePdf({ catalogExtra: `${token} << >>` });
     expect(inspect(pdf)).toMatchObject({
@@ -74,7 +83,11 @@ describe("PDF — active content detection", () => {
     ["fully hex-encoded /#4A#53", "/#4A#53", "/JS"],
     ["mixed-case hex /Open#41ction", "/Open#41ction", "/OpenAction"],
     ["hex /#4c#61#75#6e#63#68", "/#4c#61#75#6e#63#68", "/Launch"],
-    ["adjacent tokens without whitespace /Foo/OpenAction<<>>", "/Foo/OpenAction<<>>", "/OpenAction"],
+    [
+      "adjacent tokens without whitespace /Foo/OpenAction<<>>",
+      "/Foo/OpenAction<<>>",
+      "/OpenAction",
+    ],
     ["parenthesis delimiter /JS(app.alert(1))", "/JS(app.alert(1))", "/JS"],
     ["array delimiter /XFA[(config) 4 0 R]", "/XFA[(config) 4 0 R]", "/XFA"],
   ])("blocks %s with PDF_ACTIVE_CONTENT", (_label, catalogExtra, expectedToken) => {

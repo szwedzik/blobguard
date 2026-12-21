@@ -22,9 +22,22 @@ describe("public TypeScript types", () => {
   it("accepts readonly `as const` allowlists and named sub-policies", () => {
     const allow = ["image/png", "image/jpeg", "image/webp"] as const;
     const filename: FilenamePolicy = { blockDoubleExtensions: true, maxLength: 120 };
-    const image: ImagePolicy = { maxWidth: 4096, maxHeight: 4096, maxPixels: 12_000_000, rejectTrailingData: true };
-    const zip: ZipPolicy = { maxEntries: 100, maxUncompressedBytes: 1024 * 1024, maxCompressionRatio: 50 };
-    const svg: SvgPolicy = { rejectActiveContent: true, rejectExternalReferences: true, rejectDtd: true };
+    const image: ImagePolicy = {
+      maxWidth: 4096,
+      maxHeight: 4096,
+      maxPixels: 12_000_000,
+      rejectTrailingData: true,
+    };
+    const zip: ZipPolicy = {
+      maxEntries: 100,
+      maxUncompressedBytes: 1024 * 1024,
+      maxCompressionRatio: 50,
+    };
+    const svg: SvgPolicy = {
+      rejectActiveContent: true,
+      rejectExternalReferences: true,
+      rejectDtd: true,
+    };
     const pdf: PdfPolicy = { rejectActiveContent: true };
 
     const policy: GuardPolicy = {
@@ -66,7 +79,9 @@ describe("public TypeScript types", () => {
     const guard = createGuard({ maxBytes: 1024, allow: ["image/png"] as const });
     expectTypeOf(guard.inspect).toBeCallableWith(new Uint8Array(0));
     expectTypeOf(guard.inspect).toBeCallableWith(Buffer.alloc(0));
-    expectTypeOf(guard.inspect).toBeCallableWith(new Uint8Array(0), { filename: "a.png" } satisfies InspectContext);
+    expectTypeOf(guard.inspect).toBeCallableWith(new Uint8Array(0), {
+      filename: "a.png",
+    } satisfies InspectContext);
     expectTypeOf(guard.inspectBlob).toBeCallableWith(new Blob());
     expectTypeOf(guard.inspectBlob).toBeCallableWith(new File([], "a.png"));
     expectTypeOf(guard.inspectBlob).returns.toEqualTypeOf<Promise<GuardVerdict>>();

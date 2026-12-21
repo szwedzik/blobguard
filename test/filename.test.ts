@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import { checkFilename, getExtension } from "../src/filename.js";
 
 const DEFAULT_OPTS = { blockDoubleExtensions: true, maxLength: 255 } as const;
-const check = (name: unknown, opts: { blockDoubleExtensions: boolean; maxLength: number } = DEFAULT_OPTS) =>
-  checkFilename(name, opts);
+const check = (
+  name: unknown,
+  opts: { blockDoubleExtensions: boolean; maxLength: number } = DEFAULT_OPTS,
+) => checkFilename(name, opts);
 
 describe("checkFilename — accepted names", () => {
   it.each([
@@ -14,6 +16,10 @@ describe("checkFilename — accepted names", () => {
     ["archive.tar.zip", "archive.tar.zip", "zip"],
     ["zdjęcie-żółw.webp", "zdjęcie-żółw.webp", "webp"],
     ["README", "README", undefined],
+    ["CONTRACT.png", "CONTRACT.png", "png"],
+    ["com10.png", "com10.png", "png"],
+    ["nullable.jpg", "nullable.jpg", "jpg"],
+    ["semi;colon.png", "semi;colon.png", "png"],
   ])("%j → %j", (input, safe, ext) => {
     const r = check(input);
     expect(r).toEqual({ ok: true, safeFilename: safe, extension: ext });
@@ -52,6 +58,15 @@ describe("checkFilename — rejected names", () => {
     ["dotfile double ext", ".php.png"],
     ["triple ext", "a.b.phtml.gif"],
     ["padded inner ext", "a.php .png"],
+    ["NTFS alternate data stream", "evil.php:innocent.png"],
+    ["drive-relative path", "C:avatar.png"],
+    ["IIS semicolon inner ext", "shell.php;.jpg"],
+    ["semicolon inner ext with suffix", "shell.asp;x.png"],
+    ["reserved device CON.png", "CON.png"],
+    ["reserved device NUL", "NUL"],
+    ["reserved device lowercase lpt9.txt", "lpt9.txt"],
+    ["reserved device COM1 with double ext", "com1.tar.gz"],
+    ["reserved device with space before ext", "aux .png"],
   ])("rejects %s", (_label, input) => {
     const r = check(input);
     expect(r.ok).toBe(false);

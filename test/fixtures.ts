@@ -41,8 +41,18 @@ export function latin1(text: string): Bytes {
 export const u16be = (n: number): number[] => [(n >>> 8) & 0xff, n & 0xff];
 export const u16le = (n: number): number[] => [n & 0xff, (n >>> 8) & 0xff];
 export const u24le = (n: number): number[] => [n & 0xff, (n >>> 8) & 0xff, (n >>> 16) & 0xff];
-export const u32be = (n: number): number[] => [(n >>> 24) & 0xff, (n >>> 16) & 0xff, (n >>> 8) & 0xff, n & 0xff];
-export const u32le = (n: number): number[] => [n & 0xff, (n >>> 8) & 0xff, (n >>> 16) & 0xff, (n >>> 24) & 0xff];
+export const u32be = (n: number): number[] => [
+  (n >>> 24) & 0xff,
+  (n >>> 16) & 0xff,
+  (n >>> 8) & 0xff,
+  n & 0xff,
+];
+export const u32le = (n: number): number[] => [
+  n & 0xff,
+  (n >>> 8) & 0xff,
+  (n >>> 16) & 0xff,
+  (n >>> 24) & 0xff,
+];
 
 let crcTable: Uint32Array | undefined;
 export function crc32(bytes: Uint8Array): number {
@@ -71,7 +81,14 @@ function adler32(bytes: Uint8Array): number {
 
 /** zlib stream using a single stored (uncompressed) deflate block. */
 function zlibStored(data: Uint8Array): Bytes {
-  return concat([0x78, 0x01], [0x01], u16le(data.length), u16le(~data.length & 0xffff), data, u32be(adler32(data)));
+  return concat(
+    [0x78, 0x01],
+    [0x01],
+    u16le(data.length),
+    u16le(~data.length & 0xffff),
+    data,
+    u32be(adler32(data)),
+  );
 }
 
 /** Place `bytes` inside a larger backing buffer at a non-zero byteOffset. */
@@ -105,6 +122,23 @@ export interface PngOptions {
   trailing?: Uint8Array;
 }
 
+/** APNG frame control (`fcTL`) chunk: 26-byte payload. */
+export function fctlChunk(width: number, height: number, sequence = 0): Bytes {
+  return pngChunk(
+    "fcTL",
+    concat(
+      u32be(sequence),
+      u32be(width),
+      u32be(height),
+      u32be(0),
+      u32be(0),
+      u16be(1),
+      u16be(10),
+      [0, 0],
+    ),
+  );
+}
+
 export function makePng(opts: PngOptions = {}): Bytes {
   const width = opts.width ?? 1;
   const height = opts.height ?? 1;
@@ -126,7 +160,10 @@ export function makePng(opts: PngOptions = {}): Bytes {
 // JPEG
 // ---------------------------------------------------------------------------
 
-export function jpegSegment(marker: number, payload: Uint8Array | ReadonlyArray<number> = []): Bytes {
+export function jpegSegment(
+  marker: number,
+  payload: Uint8Array | ReadonlyArray<number> = [],
+): Bytes {
   return concat([0xff, marker], u16be(payload.length + 2), payload);
 }
 
@@ -145,9 +182,15 @@ export interface JpegOptions {
 export function makeJpeg(opts: JpegOptions = {}): Bytes {
   const width = opts.width ?? 1;
   const height = opts.height ?? 1;
-  const app0 = jpegSegment(0xe0, concat("JFIF", [0x00, 0x01, 0x01, 0x00], u16be(1), u16be(1), [0, 0]));
+  const app0 = jpegSegment(
+    0xe0,
+    concat("JFIF", [0x00, 0x01, 0x01, 0x00], u16be(1), u16be(1), [0, 0]),
+  );
   const dqt = jpegSegment(0xdb, concat([0x00], new Uint8Array(64).fill(1)));
-  const sof = jpegSegment(opts.sof ?? 0xc0, concat([8], u16be(height), u16be(width), [1, 0x01, 0x11, 0x00]));
+  const sof = jpegSegment(
+    opts.sof ?? 0xc0,
+    concat([8], u16be(height), u16be(width), [1, 0x01, 0x11, 0x00]),
+  );
   const dht = jpegSegment(0xc4, concat([0x00, 1], new Uint8Array(15), [0x00]));
   const sos = jpegSegment(0xda, [1, 0x01, 0x00, 0x00, 0x3f, 0x00]);
   // Entropy-coded data incl. a stuffed 0xFF00 and a restart marker.
@@ -184,12 +227,32 @@ export function vp8Payload(width: number, height: number): Bytes {
   const partitionSize = 10;
   // keyframe (bit0 = 0), version 0, show_frame (bit4 = 1), first partition size (bits 5..23)
   const tag = 0 | (0 << 1) | (1 << 4) | (partitionSize << 5);
-  return concat(u24le(tag), [0x9d, 0x01, 0x2a], u16le(width & 0x3fff), u16le(height & 0x3fff), new Uint8Array(10));
+  return concat(
+    u24le(tag),
+    [0x9d, 0x01, 0x2a],
+    u16le(width & 0x3fff),
+    u16le(height & 0x3fff),
+    new Uint8Array(10),
+  );
 }
 
 export function vp8lPayload(width: number, height: number): Bytes {
   const bits = ((width - 1) & 0x3fff) | (((height - 1) & 0x3fff) << 14) | (0 << 28) | (0 << 29);
   return concat([0x2f], u32le(bits >>> 0), new Uint8Array(6));
+}
+
+/** Animated WebP `ANMF` frame chunk: 16-byte frame header followed by `subChunks`. */
+export function anmfChunk(width: number, height: number, ...subChunks: Uint8Array[]): Bytes {
+  return riffChunk(
+    "ANMF",
+    concat(u24le(0), u24le(0), u24le(width - 1), u24le(height - 1), u24le(100), [0], ...subChunks),
+  );
+}
+
+/** Animated WebP: VP8X canvas (animation flag) + ANIM + the given frames. */
+export function makeAnimatedWebp(width: number, height: number, ...frames: Uint8Array[]): Bytes {
+  const vp8x = concat([0x02, 0, 0, 0], u24le(width - 1), u24le(height - 1));
+  return riffWebp(riffChunk("VP8X", vp8x), riffChunk("ANIM", new Uint8Array(6)), ...frames);
 }
 
 export function makeWebpVp8(opts: { width?: number; height?: number } = {}): Bytes {
@@ -200,7 +263,9 @@ export function makeWebpVp8L(opts: { width?: number; height?: number } = {}): By
   return riffWebp(riffChunk("VP8L", vp8lPayload(opts.width ?? 1, opts.height ?? 1)));
 }
 
-export function makeWebpVp8X(opts: { width?: number; height?: number; flags?: number } = {}): Bytes {
+export function makeWebpVp8X(
+  opts: { width?: number; height?: number; flags?: number } = {},
+): Bytes {
   const width = opts.width ?? 1;
   const height = opts.height ?? 1;
   const vp8x = concat([opts.flags ?? 0, 0, 0, 0], u24le(width - 1), u24le(height - 1));
@@ -214,18 +279,32 @@ export function makeWebpVp8X(opts: { width?: number; height?: number; flags?: nu
 // ---------------------------------------------------------------------------
 
 export function makeGif(
-  opts: { width?: number; height?: number; version?: "87a" | "89a"; trailing?: Uint8Array } = {},
+  opts: {
+    width?: number;
+    height?: number;
+    version?: "87a" | "89a";
+    trailing?: Uint8Array;
+    frames?: number;
+  } = {},
 ): Bytes {
   const width = opts.width ?? 1;
   const height = opts.height ?? 1;
+  const frame = concat(
+    [0x2c],
+    u16le(0),
+    u16le(0),
+    u16le(width),
+    u16le(height),
+    [0x00], // image descriptor
+    [0x02, 0x02, 0x44, 0x01, 0x00], // LZW min code size + one sub-block + terminator
+  );
   return concat(
     `GIF${opts.version ?? "89a"}`,
     u16le(width),
     u16le(height),
     [0x80, 0x00, 0x00], // global color table (2 entries), bg index, aspect
     [0x00, 0x00, 0x00, 0xff, 0xff, 0xff], // GCT
-    [0x2c], u16le(0), u16le(0), u16le(width), u16le(height), [0x00], // image descriptor
-    [0x02, 0x02, 0x44, 0x01, 0x00], // LZW min code size + one sub-block + terminator
+    ...Array.from({ length: opts.frames ?? 1 }, () => frame),
     [0x3b], // trailer
     opts.trailing ?? [],
   );
@@ -244,10 +323,32 @@ export interface ZipEntrySpec {
   /** 0 = stored, 8 = deflate. */
   method?: number;
   flags?: number;
+  /** Central Directory `versionMadeBy` (default 20) and `externalFileAttributes` (default 0). */
+  versionMadeBy?: number;
+  externalAttributes?: number;
+  /** Raw extra-field blocks for the Central Directory / Local File Header. */
+  cdExtra?: Uint8Array;
+  localExtra?: Uint8Array;
+  /** Local File Header overrides (default: same as the Central Directory). */
+  localName?: string;
+  localFlags?: number;
+  localMethod?: number;
+  localCompressedSize?: number;
+  localUncompressedSize?: number;
+  /** Central Directory `localHeaderOffset` override. */
+  localHeaderOffset?: number;
+  /** Set GP bit 3, zero the LFH sizes and append a signed 16-byte Data Descriptor. */
+  dataDescriptor?: boolean;
 }
 
 export interface ZipOptions {
-  comment?: string;
+  comment?: string | Uint8Array;
+  /** Raw bytes placed before the first Local File Header (offsets account for them). */
+  prefix?: Uint8Array;
+  /** Raw bytes placed between the last entry and the Central Directory. */
+  beforeCd?: Uint8Array;
+  /** Raw bytes placed between the Central Directory and the EOCD. */
+  beforeEocd?: Uint8Array;
   /** Raw overrides for EOCD fields. */
   eocd?: Partial<{
     diskNumber: number;
@@ -261,35 +362,77 @@ export interface ZipOptions {
 }
 
 export function makeZip(entries: ZipEntrySpec[], opts: ZipOptions = {}): Bytes {
+  const prefix = opts.prefix ?? new Uint8Array(0);
   const locals: Uint8Array[] = [];
   const centrals: Uint8Array[] = [];
-  let offset = 0;
+  let offset = prefix.length;
 
   for (const entry of entries) {
     const name = typeof entry.name === "string" ? utf8(entry.name) : entry.name;
+    const localName = entry.localName === undefined ? name : utf8(entry.localName);
     const data = entry.data ?? utf8("hello");
     const csize = entry.compressedSize ?? data.length;
     const usize = entry.uncompressedSize ?? data.length;
     const method = entry.method ?? 0;
-    const flags = entry.flags ?? 0;
+    const flags = (entry.flags ?? 0) | (entry.dataDescriptor ? 0x0008 : 0);
     const crc = crc32(data);
+    const cdExtra = entry.cdExtra ?? new Uint8Array(0);
+    const localExtra = entry.localExtra ?? new Uint8Array(0);
+    const localSizeDefault = entry.dataDescriptor ? 0 : undefined;
+    const descriptor = entry.dataDescriptor
+      ? concat(u32le(0x08074b50), u32le(crc), u32le(csize), u32le(usize))
+      : new Uint8Array(0);
 
     const local = concat(
-      u32le(0x04034b50), u16le(20), u16le(flags), u16le(method), u16le(0), u16le(0x21),
-      u32le(crc), u32le(csize), u32le(usize), u16le(name.length), u16le(0), name, data,
+      u32le(0x04034b50),
+      u16le(20),
+      u16le(entry.localFlags ?? flags),
+      u16le(entry.localMethod ?? method),
+      u16le(0),
+      u16le(0x21),
+      u32le(crc),
+      u32le(entry.localCompressedSize ?? localSizeDefault ?? csize),
+      u32le(entry.localUncompressedSize ?? localSizeDefault ?? usize),
+      u16le(localName.length),
+      u16le(localExtra.length),
+      localName,
+      localExtra,
+      data,
+      descriptor,
     );
     const central = concat(
-      u32le(0x02014b50), u16le(20), u16le(20), u16le(flags), u16le(method), u16le(0), u16le(0x21),
-      u32le(crc), u32le(csize), u32le(usize), u16le(name.length), u16le(0), u16le(0),
-      u16le(0), u16le(0), u32le(0), u32le(offset), name,
+      u32le(0x02014b50),
+      u16le(entry.versionMadeBy ?? 20),
+      u16le(20),
+      u16le(flags),
+      u16le(method),
+      u16le(0),
+      u16le(0x21),
+      u32le(crc),
+      u32le(csize),
+      u32le(usize),
+      u16le(name.length),
+      u16le(cdExtra.length),
+      u16le(0),
+      u16le(0),
+      u16le(0),
+      u32le(entry.externalAttributes ?? 0),
+      u32le(entry.localHeaderOffset ?? offset),
+      name,
+      cdExtra,
     );
     locals.push(local);
     centrals.push(central);
     offset += local.length;
   }
 
+  const beforeCd = opts.beforeCd ?? new Uint8Array(0);
+  const cdOffset = offset + beforeCd.length;
   const cd = concat(...centrals);
-  const comment = utf8(opts.comment ?? "");
+  const comment =
+    typeof opts.comment === "string" || opts.comment === undefined
+      ? utf8(opts.comment ?? "")
+      : opts.comment;
   const e = opts.eocd ?? {};
   const eocd = concat(
     u32le(0x06054b50),
@@ -298,11 +441,21 @@ export function makeZip(entries: ZipEntrySpec[], opts: ZipOptions = {}): Bytes {
     u16le(e.diskEntries ?? entries.length),
     u16le(e.totalEntries ?? entries.length),
     u32le(e.cdSize ?? cd.length),
-    u32le(e.cdOffset ?? offset),
+    u32le(e.cdOffset ?? cdOffset),
     u16le(e.commentLength ?? comment.length),
     comment,
   );
-  return concat(...locals, cd, eocd);
+  return concat(prefix, ...locals, beforeCd, cd, opts.beforeEocd ?? [], eocd);
+}
+
+/** Build one ZIP extra-field record. */
+export function zipExtraField(headerId: number, data: Uint8Array | ReadonlyArray<number>): Bytes {
+  return concat(u16le(headerId), u16le(data.length), data);
+}
+
+/** Info-ZIP Unicode Path extra field (0x7075): version 1 + CRC-32 of the header name + UTF-8 path. */
+export function unicodePathExtra(path: string, headerName = "safe.txt"): Bytes {
+  return zipExtraField(0x7075, concat([1], u32le(crc32(utf8(headerName))), path));
 }
 
 // ---------------------------------------------------------------------------
@@ -311,7 +464,10 @@ export function makeZip(entries: ZipEntrySpec[], opts: ZipOptions = {}): Bytes {
 
 export const SVG_NS = 'xmlns="http://www.w3.org/2000/svg"';
 
-export function svgText(inner = '<rect width="10" height="10" fill="red"/>', opts: { prolog?: string; attrs?: string } = {}): string {
+export function svgText(
+  inner = '<rect width="10" height="10" fill="red"/>',
+  opts: { prolog?: string; attrs?: string } = {},
+): string {
   const attrs = opts.attrs ?? `${SVG_NS} width="10" height="10" viewBox="0 0 10 10"`;
   return `${opts.prolog ?? ""}<svg ${attrs}>${inner}</svg>`;
 }
