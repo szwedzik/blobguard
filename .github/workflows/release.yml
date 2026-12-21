@@ -1,19 +1,10 @@
 name: Release to npm
 
-# Manual only: pushes to main never publish. Start a release from Actions → "Release to npm"
-# → "Run workflow" once main holds everything that should ship.
+# Manual only: pushes to main never publish. Bump the version and CHANGELOG.md in a release PR,
+# merge it, then start this from Actions → "Release to npm" → "Run workflow". It publishes the
+# version in package.json as-is and never pushes to main (which is protected by a ruleset).
 on:
   workflow_dispatch:
-    inputs:
-      bump:
-        description: "Version bump (auto = largest bump any commit since the last release asks for)"
-        type: choice
-        default: patch
-        options:
-          - patch
-          - minor
-          - major
-          - auto
 
 # Read-only by default; only the release job gets write access.
 permissions:
@@ -25,12 +16,12 @@ concurrency:
 
 jobs:
   release:
-    name: Build, bump & publish to npm
+    name: Build & publish to npm
     runs-on: ubuntu-latest
     permissions:
-      contents: write # push the version bump commit and tag, create the GitHub Release
+      contents: write # push the release tag and create the GitHub Release
       id-token: write # npm Trusted Publishing (OIDC) and provenance
-    # The bump commit is pushed to main, so never release from another branch.
+    # Only release what is on main.
     if: github.ref == 'refs/heads/main'
 
     steps:
@@ -63,56 +54,20 @@ jobs:
       - name: Verify bundle isolation, TSDoc, and ESM/CJS loads
         run: npm run verify
 
-      - name: Determine release version
+      - name: Check the version is new and in CHANGELOG.md
         id: version
-        env:
-          INPUT_BUMP: ${{ inputs.bump || 'patch' }}
         run: |
-          PKG_VERSION="$(node -p "require('./package.json').version")"
-          NPM_VERSION="$(npm view blobguard version 2>/dev/null || echo "")"
-          echo "package.json version: ${PKG_VERSION}"
-          echo "npm latest version:   ${NPM_VERSION:-<unpublished>}"
-
-          BUMPED="false"
-          TARGET_BUMP=""
-
-          if [ "$INPUT_BUMP" != "auto" ]; then
-            TARGET_BUMP="$INPUT_BUMP"
-          elif [ "$PKG_VERSION" != "$NPM_VERSION" ]; then
-            echo "package.json (${PKG_VERSION}) differs from npm (${NPM_VERSION:-none}); publishing as-is."
-          else
-            # Take the largest bump any commit since the last release asks for.
-            PREV_TAG="$(git describe --tags --abbrev=0 2>/dev/null || echo "")"
-            RANGE="${PREV_TAG:+${PREV_TAG}..}HEAD"
-            HEADERS="$(git log "$RANGE" --format=%s)"
-            BODIES="$(git log "$RANGE" --format=%b)"
-            echo "Commits since ${PREV_TAG:-the first commit}:"
-            echo "$HEADERS"
-            MAJOR="${PKG_VERSION%%.*}"
-            if echo "$HEADERS" | grep -qE '^[a-z]+(\([^)]+\))?!:' ||
-              echo "$BODIES" | grep -qE '^BREAKING[ -]CHANGE:'; then
-              if [ "$MAJOR" = "0" ]; then
-                TARGET_BUMP="minor"
-              else
-                TARGET_BUMP="major"
-              fi
-            elif echo "$HEADERS" | grep -qE '^feat(\([^)]+\))?:'; then
-              TARGET_BUMP="minor"
-            else
-              TARGET_BUMP="patch"
-            fi
+          VERSION="$(node -p "require('./package.json').version")"
+          if [ -n "$(npm view "blobguard@${VERSION}" version 2>/dev/null)" ]; then
+            echo "::error::blobguard@${VERSION} is already on npm. Bump the version in a release PR first (see CONTRIBUTING.md)."
+            exit 1
           fi
-
-          if [ -n "$TARGET_BUMP" ]; then
-            echo "Bumping version (${TARGET_BUMP})..."
-            npm version "$TARGET_BUMP" --no-git-tag-version
-            BUMPED="true"
+          if ! grep -qF "## [${VERSION}]" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no \"## [${VERSION}]\" entry."
+            exit 1
           fi
-
-          FINAL_VERSION="$(node -p "require('./package.json').version")"
-          echo "version=${FINAL_VERSION}" >> "$GITHUB_OUTPUT"
-          echo "bumped=${BUMPED}" >> "$GITHUB_OUTPUT"
-          echo "Target release version: v${FINAL_VERSION} (bumped=${BUMPED})"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Releasing v${VERSION}"
 
       - name: Publish package to npm
         env:
@@ -134,20 +89,13 @@ jobs:
           fi
           npm publish $FLAGS
 
-      - name: Commit version bump, tag, and create GitHub Release
+      - name: Tag and create GitHub Release
         env:
           VERSION: ${{ steps.version.outputs.version }}
-          BUMPED: ${{ steps.version.outputs.bumped }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          if [ "$BUMPED" = "true" ]; then
-            git add package.json package-lock.json
-            git commit -m "chore(release): v${VERSION} [skip ci]"
-            git push origin HEAD:main
-          fi
 
           TAG="v${VERSION}"
           if ! git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
