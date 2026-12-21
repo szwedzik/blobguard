@@ -98,8 +98,8 @@ export function resolvePolicy(policy: GuardPolicy): ResolvedPolicy {
   if (!Number.isFinite(maxBytes)) fail("maxBytes must be finite");
 
   const minBytes = policy.minBytes ?? DEFAULTS.minBytes;
-  if (typeof minBytes !== "number" || Number.isNaN(minBytes) || minBytes < 0) {
-    fail("minBytes must be >= 0");
+  if (typeof minBytes !== "number" || !Number.isFinite(minBytes) || minBytes < 0) {
+    fail("minBytes must be a finite number >= 0");
   }
   if (minBytes > maxBytes) fail("minBytes must be <= maxBytes");
 
@@ -395,6 +395,40 @@ async function inspectBlobImpl(
 // Public factory
 // ---------------------------------------------------------------------------
 
+/**
+ * Create an immutable, reusable upload validator configured with `policy`.
+ *
+ * Policy limits are validated eagerly at creation time. Every inspection runs in
+ * fail-closed order:
+ * 1. Pre-read size gate (`inspectBlob` only)
+ * 2. Byte size gate (`EMPTY_FILE`, `FILE_TOO_SMALL`, `FILE_TOO_LARGE`)
+ * 3. Filename hygiene (`UNSAFE_FILENAME`)
+ * 4. Magic-byte sniffing (`UNSUPPORTED_TYPE`)
+ * 5. Allowlist, declared MIME, and extension consistency
+ * 6. Format-specific structural & security inspector
+ *
+ * @param policy - Size limits, MIME allowlist, and optional per-format rules.
+ * @returns An immutable {@link UploadGuard} with `inspect` and `inspectBlob`.
+ * @throws {RangeError} If `maxBytes <= 0`, `minBytes < 0`, `minBytes > maxBytes`,
+ *   non-finite limits are passed, `allow` is empty, or `allow` contains an unsupported MIME type.
+ * @throws {TypeError} If `policy`, a policy section, or a boolean option has an invalid type.
+ *
+ * @example
+ * ```ts
+ * import { createGuard } from "blobguard";
+ *
+ * const guard = createGuard({
+ *   maxBytes: 5 * 1024 * 1024,
+ *   allow: ["image/png", "image/jpeg", "image/webp"],
+ *   image: { maxPixels: 12_000_000, rejectTrailingData: true },
+ * });
+ *
+ * const verdict = guard.inspect(bytes, {
+ *   filename: "avatar.png",
+ *   declaredMime: "image/png",
+ * });
+ * ```
+ */
 export function createGuard(policy: GuardPolicy): UploadGuard {
   const resolved = resolvePolicy(policy);
   return Object.freeze({

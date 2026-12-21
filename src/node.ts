@@ -2,7 +2,7 @@
  * Node.js-only subpath (`blobguard/node`).
  *
  * Uses `node:fs/promises` to check `stat().size` against the guard's size gate
- * BEFORE opening or reading file bytes into memory.
+ * before opening or reading file bytes into memory.
  */
 
 import { Buffer } from "node:buffer";
@@ -39,6 +39,33 @@ async function readBoundedBytes(filePath: string, maxToAllocate: number): Promis
   }
 }
 
+/**
+ * Inspect a regular file on disk using an existing {@link UploadGuard}.
+ *
+ * Calls `stat(filePath)` first so empty, too-small, or oversized files are rejected
+ * without opening or reading their contents into memory. If the file grows between
+ * `stat()` and `open()`, performs one bounded retry before failing closed with
+ * `MALFORMED_FILE`.
+ *
+ * @param guard - Validator instance created with `createGuard`.
+ * @param filePath - Path to a regular file on the local filesystem.
+ * @param context - Optional untrusted filename and declared MIME metadata.
+ * @returns A promise resolving to a structured {@link GuardVerdict}.
+ * @throws {TypeError} If `guard` is not an {@link UploadGuard} or `filePath` is empty/non-string.
+ * @throws {Error} If `filePath` does not exist or is not a regular file (e.g., a directory).
+ *
+ * @example
+ * ```ts
+ * import { createGuard } from "blobguard";
+ * import { inspectFilePath } from "blobguard/node";
+ *
+ * const guard = createGuard({ maxBytes: 10 * 1024 * 1024, allow: ["application/pdf"] });
+ * const verdict = await inspectFilePath(guard, "/tmp/upload_123", {
+ *   filename: "report.pdf",
+ *   declaredMime: "application/pdf",
+ * });
+ * ```
+ */
 export async function inspectFilePath(
   guard: UploadGuard,
   filePath: string,
@@ -97,10 +124,17 @@ export async function inspectFilePath(
 
 export type {
   AllowedMime,
+  FilenamePolicy,
+  GuardAcceptance,
   GuardPolicy,
+  GuardRejection,
   GuardVerdict,
+  ImagePolicy,
   InspectContext,
+  PdfPolicy,
   RejectionCode,
+  SvgPolicy,
   UploadGuard,
   VerdictMeta,
+  ZipPolicy,
 } from "./types.js";

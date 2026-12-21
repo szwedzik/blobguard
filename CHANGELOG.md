@@ -1,0 +1,33 @@
+# Changelog
+
+All notable changes to `blobguard` are documented in this file.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.1.0] - 2026-12-21
+
+Initial public release of `blobguard` — a zero-dependency, universal TypeScript pre-flight security validator for untrusted file uploads.
+
+### Added
+
+- **Universal core entrypoint (`blobguard`)** with zero runtime dependencies and zero `node:*` imports, compatible with Node.js, Bun, Deno, Cloudflare Workers, and browsers.
+- **Node.js subpath (`blobguard/node`)** exporting `inspectFilePath`, enforcing `stat().size` before opening or reading files into memory with bounded TOCTOU retry handling.
+- **Fail-closed 6-stage pipeline (`createGuard`)** with eager policy validation (`RangeError` / `TypeError`):
+  1. Pre-read size gate (`inspectBlob` / `inspectFilePath`).
+  2. Byte size gate (`EMPTY_FILE`, `FILE_TOO_SMALL`, `FILE_TOO_LARGE`).
+  3. Filename hygiene (`UNSAFE_FILENAME`: control/BiDi characters, lone surrogates, path separators, `..`, trailing dots, length caps, dangerous double extensions).
+  4. Magic-byte sniffing (`UNSUPPORTED_TYPE`).
+  5. Allowlist, declared MIME (with parameter stripping and aliases), and canonical extension checks.
+  6. Bounded format-specific inspectors.
+- **Hand-written binary & token inspectors** (all `DataView` access strictly scoped to `(bytes.buffer, bytes.byteOffset, bytes.byteLength)` with `LoopGuard` iteration caps):
+  - **PNG:** `IHDR` validation, pixel-flood and dimension limits, bounded chunk walk to `IEND`, optional trailing-data detection.
+  - **JPEG:** bounded segment walk (blocks zero-length and looping segments), `SOFn` dimension & pixel-flood enforcement, optional entropy scan to `EOI` for trailing data.
+  - **WebP:** `RIFF`/`WEBP` bounds, `VP8 `, `VP8L`, and `VP8X` headers, nested bitstream & `ANMF` frame dimension checks.
+  - **GIF:** `GIF87a`/`GIF89a` logical screen & per-frame dimension checks, bounded block walk to trailer (`0x3B`).
+  - **ZIP:** raw EOCD + Central Directory header parsing (never decompresses); blocks entry floods, total uncompressed overflow, per-entry and aggregate bomb ratios, Zip Slip traversal, encrypted entries, nested archives, and ZIP64 sentinels.
+  - **SVG:** fatal UTF-8 decode and linear token/attribute scanner with HTML/XML entity decoding and CSS escape/comment normalization; blocks active elements, `on*` handlers, SMIL script animations, active URI schemes, `<!DOCTYPE>`/`<!ENTITY>` (XXE), and external `http:`/`https:`/`//` references.
+  - **PDF:** `%PDF-X.Y` header (first 1024 bytes) and `%%EOF` trailer check, plus linear `#XX` hex-escape-aware scan blocking `/JavaScript`, `/JS`, `/OpenAction`, `/AA`, `/Launch`, `/EmbeddedFile`, `/RichMedia`, `/XFA`, `/SubmitForm`, and `/GoToR`.
+- **Full TypeScript declarations** (`.d.ts` and `.d.cts`) with named sub-policy interfaces (`FilenamePolicy`, `ImagePolicy`, `ZipPolicy`, `SvgPolicy`, `PdfPolicy`), `readonly AllowedMime[]` support for `as const`, `GuardAcceptance` / `GuardRejection` narrowing types, and TSDoc documentation.
+- **Static universal typecheck** (`tsconfig.universal.json`) ensuring zero Node globals leak into the universal bundle.
+- **Verification & automation:** `scripts/verify-dist.mjs`, GitHub Actions CI (`ci.yml`), and GitHub Pages documentation site + live browser playground (`docs/`, deployed via `docs.yml`).
+- **Documentation:** `README.md`, `SECURITY.md`, `CHANGELOG.md`, and interactive GitHub Pages site at `https://szwedzik.github.io/blobguard/`.

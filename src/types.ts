@@ -1,9 +1,12 @@
 /**
- * Public types and policy defaults for blobguard.
+ * Public types and policy defaults for `blobguard`.
  *
- * This module is runtime-agnostic: it has no imports at all.
+ * This module is runtime-agnostic: it has zero imports.
  */
 
+/**
+ * MIME types supported by `blobguard`'s magic-byte sniffer and format inspectors.
+ */
 export type AllowedMime =
   | "image/png"
   | "image/jpeg"
@@ -13,6 +16,9 @@ export type AllowedMime =
   | "image/svg+xml"
   | "application/pdf";
 
+/**
+ * Machine-readable reason code returned when {@link GuardVerdict} has `ok: false`.
+ */
 export type RejectionCode =
   | "EMPTY_FILE"
   | "FILE_TOO_LARGE"
@@ -37,95 +43,300 @@ export type RejectionCode =
   | "SVG_DTD_DISALLOWED"
   | "PDF_ACTIVE_CONTENT";
 
-export interface GuardPolicy {
-  maxBytes: number;
-  /** Default: 1 */
-  minBytes?: number;
-  allow: AllowedMime[];
-  /** Default: true */
-  strictMimeMatch?: boolean;
-  /** Default: true */
-  strictExtensionMatch?: boolean;
-  filename?: {
-    /** Default: true */
-    blockDoubleExtensions?: boolean;
-    /** Default: 255 */
-    maxLength?: number;
-  };
-  image?: {
-    /** Default: 8192 */
-    maxWidth?: number;
-    /** Default: 8192 */
-    maxHeight?: number;
-    /** Default: 25_000_000 */
-    maxPixels?: number;
-    /** Default: false */
-    rejectTrailingData?: boolean;
-  };
-  zip?: {
-    /** Default: 500 */
-    maxEntries?: number;
-    /** Default: 50 MiB */
-    maxUncompressedBytes?: number;
-    /** Default: 100 */
-    maxCompressionRatio?: number;
-    /** Default: true */
-    blockPathTraversal?: boolean;
-    /** Default: true */
-    blockEncrypted?: boolean;
-    /** Default: true */
-    blockNestedArchives?: boolean;
-  };
-  svg?: {
-    /** Default: true */
-    rejectActiveContent?: boolean;
-    /** Default: true */
-    rejectExternalReferences?: boolean;
-    /** Default: true */
-    rejectDtd?: boolean;
-  };
-  pdf?: {
-    /** Default: true */
-    rejectActiveContent?: boolean;
-  };
+/**
+ * Controls for filename hygiene checks when `context.filename` (or `File.name`) is supplied.
+ */
+export interface FilenamePolicy {
+  /**
+   * Reject dangerous inner extensions before the final extension (e.g., `shell.php.jpg`,
+   * `invoice.exe.png`, `page.html.pdf`, `drawing.js.svg`).
+   *
+   * @defaultValue `true`
+   */
+  blockDoubleExtensions?: boolean;
+  /**
+   * Maximum allowed filename length in UTF-16 code units. Must be a positive integer.
+   *
+   * @defaultValue `255`
+   */
+  maxLength?: number;
 }
 
+/**
+ * Controls enforced by the PNG, JPEG, WebP, and GIF binary inspectors.
+ */
+export interface ImagePolicy {
+  /**
+   * Maximum allowed image width in pixels. Must be a finite number `> 0`.
+   *
+   * @defaultValue `8192`
+   */
+  maxWidth?: number;
+  /**
+   * Maximum allowed image height in pixels. Must be a finite number `> 0`.
+   *
+   * @defaultValue `8192`
+   */
+  maxHeight?: number;
+  /**
+   * Maximum allowed pixel count (`width * height`). Checked before width/height so
+   * extreme pixel floods (e.g., `65535×65535`) report `IMAGE_PIXEL_FLOOD`.
+   *
+   * @defaultValue `25_000_000`
+   */
+  maxPixels?: number;
+  /**
+   * When `true`, reject bytes appearing after the format's logical end marker
+   * (`IEND` for PNG, `EOI` for JPEG, RIFF container end for WebP, trailer `0x3B` for GIF)
+   * with `TRAILING_DATA_DETECTED`. When `false`, trailing bytes emit a warning instead.
+   *
+   * @defaultValue `false`
+   */
+  rejectTrailingData?: boolean;
+}
+
+/**
+ * Controls enforced by the raw EOCD + Central Directory ZIP inspector.
+ *
+ * `blobguard` never decompresses ZIP entries; all checks operate strictly on header metadata.
+ */
+export interface ZipPolicy {
+  /**
+   * Maximum number of entries allowed in the Central Directory. Must be a positive integer.
+   *
+   * @defaultValue `500`
+   */
+  maxEntries?: number;
+  /**
+   * Maximum total declared uncompressed size across all entries, in bytes.
+   *
+   * @defaultValue `52_428_800` (50 MiB)
+   */
+  maxUncompressedBytes?: number;
+  /**
+   * Maximum allowed `uncompressedSize / compressedSize` ratio. Applied per entry when
+   * `uncompressedSize > 4096` and to the archive aggregate when total uncompressed size `> 4096`.
+   * Entries declaring `compressedSize === 0` with `uncompressedSize > 0` are always rejected.
+   *
+   * @defaultValue `100`
+   */
+  maxCompressionRatio?: number;
+  /**
+   * Reject entries with `..` path segments, leading `/` or `\`, Windows drive prefixes
+   * (e.g., `C:`), or null bytes (`ZIP_PATH_TRAVERSAL`).
+   *
+   * @defaultValue `true`
+   */
+  blockPathTraversal?: boolean;
+  /**
+   * Reject entries marked encrypted via general purpose flag bits 0/6 or WinZip AES
+   * compression method 99 (`ZIP_ENCRYPTED_ENTRY`).
+   *
+   * @defaultValue `true`
+   */
+  blockEncrypted?: boolean;
+  /**
+   * Reject entries ending in nested archive extensions (`.zip`, `.tar`, `.gz`, `.tgz`,
+   * `.rar`, `.7z`, `.jar`, `.apk`) with `ZIP_NESTED_ARCHIVE`.
+   *
+   * @defaultValue `true`
+   */
+  blockNestedArchives?: boolean;
+}
+
+/**
+ * Controls enforced by the UTF-8 linear SVG token and CSS scanner.
+ */
+export interface SvgPolicy {
+  /**
+   * Reject active elements (`<script>`, `<foreignObject>`, `<iframe>`, `<embed>`, `<object>`,
+   * `<applet>`, `<base>`, `<meta>`, `<link>`, `<handler>`, `<listener>`), `on*` event handler
+   * attributes, SMIL animations targeting active handlers/URIs, and `javascript:`, `vbscript:`,
+   * or `data:text/html` URIs (`SVG_ACTIVE_CONTENT`).
+   *
+   * @defaultValue `true`
+   */
+  rejectActiveContent?: boolean;
+  /**
+   * Reject `http:`, `https:`, and protocol-relative `//` references inside `href`,
+   * `xlink:href`, `src`, CSS `url(...)`, `@import`, and `<?xml-stylesheet?>`
+   * (`SVG_EXTERNAL_REFERENCE`). XML namespace declarations (`xmlns`) are allowed.
+   *
+   * @defaultValue `true`
+   */
+  rejectExternalReferences?: boolean;
+  /**
+   * Reject `<!DOCTYPE>` and `<!ENTITY>` declarations to block XXE and entity-expansion
+   * attacks (`SVG_DTD_DISALLOWED`).
+   *
+   * @defaultValue `true`
+   */
+  rejectDtd?: boolean;
+}
+
+/**
+ * Controls enforced by the PDF header, trailer, and active name-token scanner.
+ */
+export interface PdfPolicy {
+  /**
+   * Reject dangerous PDF name tokens (normalizing `#XX` hex escapes such as `/J#61vaScript`):
+   * `/JavaScript`, `/JS`, `/OpenAction`, `/AA`, `/Launch`, `/EmbeddedFile`, `/RichMedia`,
+   * `/XFA`, `/SubmitForm`, and `/GoToR` (`PDF_ACTIVE_CONTENT`).
+   *
+   * @defaultValue `true`
+   */
+  rejectActiveContent?: boolean;
+}
+
+/**
+ * Configuration passed to `createGuard`.
+ *
+ * All limits are validated eagerly; invalid configurations throw `RangeError` or `TypeError`.
+ */
+export interface GuardPolicy {
+  /**
+   * Maximum accepted file size in bytes. Must be a finite number `> 0`.
+   */
+  maxBytes: number;
+  /**
+   * Minimum accepted file size in bytes. Must be a finite number `>= 0` and `<= maxBytes`.
+   *
+   * @defaultValue `1`
+   */
+  minBytes?: number;
+  /**
+   * Non-empty allowlist of MIME types permitted by this guard.
+   */
+  allow: readonly AllowedMime[];
+  /**
+   * When `true`, reject uploads whose declared MIME type (after lowercasing, stripping
+   * `;params`, and normalizing aliases such as `image/jpg` → `image/jpeg`) differs from
+   * the sniffed MIME type (`MIME_MISMATCH`).
+   *
+   * @defaultValue `true`
+   */
+  strictMimeMatch?: boolean;
+  /**
+   * When `true`, reject uploads whose filename extension does not belong to the canonical
+   * extension set for the sniffed MIME type (`EXTENSION_MISMATCH`).
+   *
+   * @defaultValue `true`
+   */
+  strictExtensionMatch?: boolean;
+  /** Filename hygiene options. */
+  filename?: FilenamePolicy;
+  /** Binary image inspector options (PNG, JPEG, WebP, GIF). */
+  image?: ImagePolicy;
+  /** ZIP archive inspector options. */
+  zip?: ZipPolicy;
+  /** SVG inspector options. */
+  svg?: SvgPolicy;
+  /** PDF inspector options. */
+  pdf?: PdfPolicy;
+}
+
+/**
+ * Optional untrusted metadata supplied alongside uploaded bytes for consistency
+ * and filename-hygiene verification.
+ */
 export interface InspectContext {
+  /**
+   * Untrusted original filename (e.g., `req.file.originalname` or `File.name`).
+   * Checked for traversal, control/BiDi characters, length, and double extensions.
+   */
   filename?: string;
+  /**
+   * Untrusted declared MIME type (e.g., `Content-Type` header or `File.type`).
+   * Compared against the detected magic-byte MIME when `strictMimeMatch` is enabled.
+   */
   declaredMime?: string;
 }
 
+/**
+ * Structural metadata extracted during inspection for accepted files.
+ */
 export interface VerdictMeta {
+  /** Image width in pixels (PNG, JPEG, WebP, GIF). */
   width?: number;
+  /** Image height in pixels (PNG, JPEG, WebP, GIF). */
   height?: number;
+  /** Total pixel count `width * height` (PNG, JPEG, WebP, GIF). */
   pixels?: number;
+  /** Number of entries declared in the ZIP Central Directory. */
   zipEntries?: number;
+  /** Total declared uncompressed size across all ZIP entries, in bytes. */
   zipUncompressedBytes?: number;
 }
 
-export type GuardVerdict =
-  | {
-      ok: true;
-      detectedMime: AllowedMime;
-      extension: string;
-      size: number;
-      safeFilename?: string;
-      meta: VerdictMeta;
-      warnings: string[];
-    }
-  | {
-      ok: false;
-      code: RejectionCode;
-      message: string;
-      detectedMime?: AllowedMime;
-      details?: Record<string, unknown>;
-    };
+/**
+ * Verdict returned when an upload passes every pipeline stage and format inspector.
+ */
+export interface GuardAcceptance {
+  /** Discriminant indicating the upload passed validation. */
+  ok: true;
+  /** True MIME type detected from file magic bytes and structure. */
+  detectedMime: AllowedMime;
+  /** Canonical lowercase file extension without a leading dot (e.g., `"png"`, `"jpg"`). */
+  extension: string;
+  /** Actual byte length of the inspected payload. */
+  size: number;
+  /** Trimmed, validated filename when `context.filename` (or `File.name`) was provided. */
+  safeFilename?: string;
+  /** Extracted structural metadata (dimensions for images, counts/sizes for ZIP). */
+  meta: VerdictMeta;
+  /** Non-fatal inspection warnings (e.g., trailing bytes when `rejectTrailingData` is `false`). */
+  warnings: string[];
+}
 
-export type GuardRejection = Extract<GuardVerdict, { ok: false }>;
-export type GuardAcceptance = Extract<GuardVerdict, { ok: true }>;
+/**
+ * Verdict returned when an upload is rejected by any pipeline stage or format inspector.
+ */
+export interface GuardRejection {
+  /** Discriminant indicating the upload failed validation. */
+  ok: false;
+  /** Machine-readable rejection code suitable for API responses and telemetry. */
+  code: RejectionCode;
+  /** Human-readable explanation of why the upload was rejected. */
+  message: string;
+  /** Sniffed MIME type when rejection occurred after magic-byte detection. */
+  detectedMime?: AllowedMime;
+  /** Optional structured diagnostic context (e.g., `{ width, height, maxPixels }`). */
+  details?: Record<string, unknown>;
+}
 
+/**
+ * Discriminated union returned by `inspect`, `inspectBlob`, and `inspectFilePath`.
+ * Narrow on `verdict.ok` to access {@link GuardAcceptance} or {@link GuardRejection}.
+ */
+export type GuardVerdict = GuardAcceptance | GuardRejection;
+
+/**
+ * Immutable upload validator returned by `createGuard`.
+ */
 export interface UploadGuard {
+  /**
+   * Synchronously inspect raw bytes (`Uint8Array` or Node `Buffer`).
+   *
+   * Safe for `subarray()` slices and pooled Node `Buffer` instances with non-zero `byteOffset`.
+   *
+   * @param bytes - Untrusted raw bytes to validate.
+   * @param context - Optional untrusted filename and declared MIME metadata.
+   * @returns A structured {@link GuardVerdict} without mutating `bytes`.
+   * @throws {TypeError} If `bytes` is not a `Uint8Array`.
+   */
   inspect(bytes: Uint8Array, context?: InspectContext): GuardVerdict;
+  /**
+   * Asynchronously inspect a Web `Blob` or `File`.
+   *
+   * Enforces `minBytes`/`maxBytes` against `blob.size` **before** calling `blob.arrayBuffer()`,
+   * then re-checks the actual buffer length after reading. When `blob` is a `File`, defaults
+   * `context.filename` to `blob.name` and `context.declaredMime` to `blob.type` if non-empty.
+   *
+   * @param blob - Untrusted `Blob` or `File` instance.
+   * @param context - Optional explicit metadata overriding `File.name` / `File.type`.
+   * @returns A promise resolving to a structured {@link GuardVerdict}.
+   * @throws {TypeError} If `blob` is not a valid `Blob`-like object.
+   */
   inspectBlob(blob: Blob, context?: InspectContext): Promise<GuardVerdict>;
 }
 

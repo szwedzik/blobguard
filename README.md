@@ -1,13 +1,23 @@
 # blobguard
 
-Zero-dependency, universal TypeScript pre-flight security validator for untrusted file uploads.
+[![CI](https://github.com/szwedzik/blobguard/actions/workflows/ci.yml/badge.svg)](https://github.com/szwedzik/blobguard/actions/workflows/ci.yml)
+[![Docs](https://img.shields.io/badge/docs-GitHub%20Pages-881351)](https://szwedzik.github.io/blobguard/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
+[![Zero Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](./package.json)
 
-`blobguard` inspects raw bytes (`Uint8Array`, Node `Buffer`, Web `Blob`/`File`, or disk paths) in sub-millisecond time **before** untrusted uploads reach image decoders (`sharp`), archive extractors, PDF renderers, or object storage.
+Zero-dependency, universal TypeScript pre-flight security validator for untrusted file uploads. Inspects raw bytes (`Uint8Array`, Node `Buffer`, Web `Blob`/`File`, or disk paths) in sub-millisecond time **before** files reach image decoders (`sharp`), archive extractors, PDF renderers, or object storage.
 
-- **Zero runtime dependencies** — every binary and token scanner is written from scratch on `Uint8Array` / `DataView`.
-- **Universal runtime** — `blobguard` runs identically in Node.js, Bun, Deno, Cloudflare Workers, and browsers (zero `node:*` imports in the root entrypoint).
-- **Fail-closed security** — malformed headers, truncated files, ZIP64 sentinels, invalid UTF-8, and bounded-loop violations are rejected deterministically.
-- **Pooled `Buffer` safe** — works seamlessly on `Uint8Array.subarray()` slices and pooled Node `Buffer` instances with non-zero `byteOffset`.
+**[Interactive Documentation & Live Browser Playground →](https://szwedzik.github.io/blobguard/)**
+
+---
+
+## Why `blobguard`?
+
+- **Zero runtime dependencies** — every magic-byte sniffer, binary header parser, and token scanner is written from scratch on `Uint8Array` / `DataView`.
+- **Universal runtime** — the root entrypoint (`blobguard`) contains zero `node:*` imports (enforced by both `tsconfig.universal.json` and `scripts/verify-dist.mjs`). Runs identically in Node.js 18+, Bun, Deno, Cloudflare Workers, and browsers.
+- **Fail-closed & bounded** — malformed headers, truncated buffers, ZIP64 sentinels, invalid UTF-8, and excessive chunk/segment loops are rejected deterministically. Zero backtracking regexes run on untrusted content.
+- **Pooled `Buffer` safe** — every `DataView` is constructed strictly over `(bytes.buffer, bytes.byteOffset, bytes.byteLength)`, so `.subarray()` slices and pooled Node `Buffer` instances cannot escape their view.
+- **Pre-read size gates** — `inspectBlob` checks `blob.size` before calling `arrayBuffer()`; `blobguard/node`'s `inspectFilePath` checks `stat().size` before opening or reading from disk.
 
 ---
 
@@ -17,11 +27,26 @@ Zero-dependency, universal TypeScript pre-flight security validator for untruste
 npm install blobguard
 ```
 
-Dual ESM and CommonJS builds with full TypeScript declarations are included out of the box.
+Dual ESM and CommonJS builds with full TypeScript declarations (`.d.ts` and `.d.cts`) and TSDoc comments are included out of the box.
 
 ---
 
-## Quickstart
+## Fail-Closed Pipeline
+
+Every call runs these six stages in strict order and stops on the first failure:
+
+| Stage | Check | Rejection Codes |
+| :--- | :--- | :--- |
+| **1** | **Pre-read size gate** (`inspectBlob` / `inspectFilePath` only) — checks `blob.size` or `stat().size` before loading bytes into RAM. | `EMPTY_FILE`, `FILE_TOO_SMALL`, `FILE_TOO_LARGE` |
+| **2** | **Byte size gate** — re-checks actual `bytes.byteLength` so a lying `Blob.size` cannot bypass limits. | `EMPTY_FILE`, `FILE_TOO_SMALL`, `FILE_TOO_LARGE` |
+| **3** | **Filename hygiene** — checks length, null/control/BiDi characters, lone surrogates, path separators, `..`, trailing dots, and dangerous double extensions. | `UNSAFE_FILENAME` |
+| **4** | **Magic-byte sniffing** — identifies the true type solely from bytes (never trusts `Content-Type` or extensions). | `UNSUPPORTED_TYPE` |
+| **5** | **Allowlist & consistency** — checks `policy.allow`, normalized `declaredMime` (strips `;params`, maps `image/jpg` → `image/jpeg`), and canonical file extensions. | `DISALLOWED_MIME`, `MIME_MISMATCH`, `EXTENSION_MISMATCH` |
+| **6** | **Format inspector** — runs the bounded binary or token scanner for the detected MIME type. | `MALFORMED_FILE`, format-specific codes |
+
+---
+
+## Quickstarts
 
 ### Hono / Cloudflare Workers / Fetch `FormData`
 
@@ -31,7 +56,7 @@ import { createGuard } from "blobguard";
 
 const avatarGuard = createGuard({
   maxBytes: 5 * 1024 * 1024, // 5 MiB
-  allow: ["image/png", "image/jpeg", "image/webp"],
+  allow: ["image/png", "image/jpeg", "image/webp"] as const,
   image: {
     maxWidth: 4096,
     maxHeight: 4096,
@@ -50,24 +75,23 @@ app.post("/upload/avatar", async (c) => {
   }
 
   // Checks file.size BEFORE calling file.arrayBuffer(), and automatically
-  // verifies file.name and file.type against the detected magic bytes.
+  // verifies file.name and file.type against detected magic bytes.
   const verdict = await avatarGuard.inspectBlob(file);
 
   if (!verdict.ok) {
-    return c.json({ error: verdict.code, message: verdict.message }, 422);
+    return c.json({ code: verdict.code, message: verdict.message }, 422);
   }
 
-  // Safe to pass to sharp / R2 / S3
   return c.json({
     mime: verdict.detectedMime,
-    ext: verdict.extension,
+    extension: verdict.extension,
     width: verdict.meta.width,
     height: verdict.meta.height,
   });
 });
 ```
 
-### Node.js / Express (Memory `Buffer` or Disk Temp File)
+### Node.js / Express (`blobguard/node` & Memory `Buffer`)
 
 ```ts
 import express from "express";
@@ -79,7 +103,7 @@ const upload = multer({ dest: "/tmp/uploads" });
 
 const docGuard = createGuard({
   maxBytes: 15 * 1024 * 1024,
-  allow: ["application/pdf", "application/zip", "image/png", "image/jpeg"],
+  allow: ["application/pdf", "application/zip", "image/png", "image/jpeg"] as const,
 });
 
 const app = express();
@@ -115,14 +139,14 @@ const verdict = docGuard.inspect(req.file.buffer, {
 });
 ```
 
-### Browser Pre-Upload Check
+### Browser Pre-Upload Validation
 
 ```ts
 import { createGuard } from "blobguard";
 
 const guard = createGuard({
   maxBytes: 10 * 1024 * 1024,
-  allow: ["image/png", "image/jpeg", "image/webp", "image/gif", "image/svg+xml"],
+  allow: ["image/png", "image/jpeg", "image/webp", "image/gif", "image/svg+xml"] as const,
 });
 
 fileInput.addEventListener("change", async () => {
@@ -137,103 +161,117 @@ fileInput.addEventListener("change", async () => {
 });
 ```
 
+### TypeScript Narrowing & Reusable Sub-Policies
+
+```ts
+import {
+  createGuard,
+  type GuardAcceptance,
+  type GuardRejection,
+  type ImagePolicy,
+} from "blobguard";
+
+const strictImage: ImagePolicy = {
+  maxWidth: 4096,
+  maxHeight: 4096,
+  maxPixels: 16_000_000,
+  rejectTrailingData: true,
+};
+
+const guard = createGuard({
+  maxBytes: 8 * 1024 * 1024,
+  allow: ["image/png", "image/jpeg", "image/webp"] as const,
+  image: strictImage,
+});
+
+const verdict = guard.inspect(bytes, { filename: "photo.jpg" });
+if (verdict.ok) {
+  const ok: GuardAcceptance = verdict;
+  console.log(ok.detectedMime, ok.meta.width, ok.meta.height);
+} else {
+  const err: GuardRejection = verdict;
+  console.warn(err.code, err.message, err.details);
+}
+```
+
 ---
 
 ## Supported Formats & Threat Coverage
 
-| Format | MIME | What `blobguard` Validates & Blocks |
-| :--- | :--- | :--- |
-| **PNG** | `image/png` | 8-byte signature, `IHDR` dimensions (`width`, `height`, `width * height` pixel floods), bounded chunk walk to `IEND`, duplicate `IHDR`, optional trailing polyglot data after `IEND`. |
-| **JPEG** | `image/jpeg` | `SOI` marker, bounded segment walk (blocks zero-length / infinite-loop segments), `SOFn` frame dimensions & pixel floods, optional scan walk to `EOI` for trailing data detection. |
-| **WebP** | `image/webp` | `RIFF`/`WEBP` container bounds, `VP8 ` (lossy), `VP8L` (lossless), `VP8X` (extended 24-bit canvas), plus nested bitstream and `ANMF` animation frame dimension checks. |
-| **GIF** | `image/gif` | `GIF87a`/`GIF89a` logical screen dimensions, bounded extension/sub-block/frame walk to trailer (`0x3B`), per-frame dimension checks, optional trailing data detection. |
-| **ZIP** | `application/zip` | Raw EOCD + Central Directory header parsing (**never decompresses**): entry count cap, total uncompressed size cap, per-entry & aggregate compression-ratio zip bombs, Zip Slip (`../`, leading `/`, Windows drive letters, null bytes), encrypted entries, nested archives (`.zip`, `.tar`, `.gz`, `.tgz`, `.rar`, `.7z`, `.jar`, `.apk`), ZIP64 fail-closed rejection. |
-| **SVG** | `image/svg+xml` | Fatal UTF-8 validation, linear XML/HTML token & attribute scan with entity + CSS escape decoding: blocks `<script>`, `<foreignObject>`, `<iframe>`, `<embed>`, `<object>`, `on*` event attributes, SMIL `on*` / script animations, `javascript:` / `vbscript:` / `data:text/html` URIs, `<!DOCTYPE` & `<!ENTITY` (XXE/Billion Laughs), and external `http:` / `https:` / `//` references (SSRF/tracking) in attributes, CSS `url()`, `@import`, and `<?xml-stylesheet?>`. |
-| **PDF** | `application/pdf` | `%PDF-X.Y` header (first 1024 bytes) + `%%EOF` trailer check, plus a linear hex-escape-aware (`/J#61vaScript`) scan blocking `/JavaScript`, `/JS`, `/OpenAction`, `/AA`, `/Launch`, `/EmbeddedFile`, `/RichMedia`, `/XFA`, `/SubmitForm`, `/GoToR`. |
+| Format | MIME | Magic Bytes | What `blobguard` Validates & Blocks |
+| :--- | :--- | :--- | :--- |
+| **PNG** | `image/png` | `89 50 4E 47 0D 0A 1A 0A` | `IHDR` length/dimensions, pixel-flood & dimension caps, bounded chunk walk to `IEND`, duplicate `IHDR`, optional trailing polyglot data. |
+| **JPEG** | `image/jpeg` | `FF D8 FF` | Bounded marker walk (blocks zero-length and looping segments), `SOFn` dimension & pixel-flood caps, optional scan walk to `EOI` for trailing data. |
+| **WebP** | `image/webp` | `RIFF....WEBP` | `RIFF` container bounds, `VP8 ` (lossy), `VP8L` (lossless), `VP8X` (extended 24-bit canvas), plus nested bitstream and `ANMF` frame dimension checks. |
+| **GIF** | `image/gif` | `GIF87a` / `GIF89a` | Logical screen & per-frame dimensions, bounded extension/sub-block/frame walk to trailer (`0x3B`), optional trailing data. |
+| **ZIP** | `application/zip` | `50 4B 03 04` / `50 4B 05 06` | Raw EOCD + Central Directory parsing (**never decompresses**): entry count cap, total uncompressed cap, per-entry & aggregate bomb ratios, Zip Slip (`../`, leading `/`, Windows drives, null bytes), encrypted entries, nested archives (`.zip`, `.tar`, `.gz`, `.tgz`, `.rar`, `.7z`, `.jar`, `.apk`), ZIP64 fail-closed rejection. |
+| **SVG** | `image/svg+xml` | Valid UTF-8 + `<svg` root | Fatal UTF-8 decode, linear XML/HTML scanner with HTML/XML entity & CSS escape decoding: blocks `<script>`, `<foreignObject>`, `<iframe>`, `<embed>`, `<object>`, `on*` handlers, SMIL script animations, `javascript:`/`vbscript:`/`data:text/html` URIs, `<!DOCTYPE>`/`<!ENTITY>` (XXE), and external `http:`/`https:`/`//` references. |
+| **PDF** | `application/pdf` | `%PDF-` (first 1024 bytes) | `%PDF-X.Y` header and trailing `%%EOF` check, plus linear `#XX` hex-escape-aware scan blocking `/JavaScript`, `/JS`, `/OpenAction`, `/AA`, `/Launch`, `/EmbeddedFile`, `/RichMedia`, `/XFA`, `/SubmitForm`, and `/GoToR`. |
 
-Cross-format pipeline protections applied before format inspection:
-- **Pre-read size gate** (`EMPTY_FILE`, `FILE_TOO_SMALL`, `FILE_TOO_LARGE`) before reading `Blob` or disk bytes into RAM.
-- **Filename hygiene** (`UNSAFE_FILENAME`): blocks path separators, `..`, null bytes, ASCII/C1 controls, Unicode BiDi spoofing controls (`U+202A–U+202E`, `U+2066–U+2069`, marks), trailing dots, excessive length, and dangerous double extensions (`.php.jpg`, `.exe.png`, `.html.pdf`, `.js.svg`, etc.).
-- **True magic-byte sniffing & spoofing checks** (`UNSUPPORTED_TYPE`, `DISALLOWED_MIME`, `MIME_MISMATCH`, `EXTENSION_MISMATCH`).
+### Non-Goals & Defense-in-Depth
 
-### Non-Goals
-
-- **Not an antivirus / malware signature engine.** Pair with ClamAV or EDR scanning when accepting general archives or documents from untrusted users.
-- **Read-only inspection only.** `blobguard` never mutates, strips metadata from, sanitizes, or re-encodes files. Continue to re-encode raster avatars downstream, serve user uploads from an isolated domain with `Content-Disposition: attachment` / strict `Content-Security-Policy`, and extract archives safely.
+- **Not an antivirus / malware signature scanner.** Pair with ClamAV or EDR scanning when accepting general documents or archives from untrusted users.
+- **No decompression of PDF `/ObjStm` streams or ZIP payloads.** `blobguard` v0.1 stays fast and bounded by avoiding zlib decompression entirely; use a downstream PDF sanitizer if compressed object streams must be rewritten.
+- **Read-only inspection.** `blobguard` never mutates, strips metadata from, sanitizes, or re-encodes files. Continue to re-encode raster avatars downstream, serve user uploads from an isolated domain with `Content-Disposition: attachment` and strict `Content-Security-Policy`, and extract archives with safe path checks.
 
 ---
 
 ## Policy Reference
 
-`createGuard(policy)` validates configuration eagerly (throwing `RangeError` / `TypeError` on invalid limits) and returns an immutable `UploadGuard`.
+`createGuard(policy)` validates configuration eagerly (throwing `RangeError` or `TypeError` on invalid limits) and returns an immutable `UploadGuard`.
 
-```ts
-interface GuardPolicy {
-  maxBytes: number;                  // Required (> 0, finite)
-  minBytes?: number;                 // Default: 1
-  allow: AllowedMime[];              // Required (non-empty)
-  strictMimeMatch?: boolean;         // Default: true
-  strictExtensionMatch?: boolean;    // Default: true
-
-  filename?: {
-    blockDoubleExtensions?: boolean; // Default: true
-    maxLength?: number;              // Default: 255
-  };
-
-  image?: {
-    maxWidth?: number;               // Default: 8192
-    maxHeight?: number;              // Default: 8192
-    maxPixels?: number;              // Default: 25_000_000
-    rejectTrailingData?: boolean;    // Default: false (emits warning when false)
-  };
-
-  zip?: {
-    maxEntries?: number;             // Default: 500
-    maxUncompressedBytes?: number;   // Default: 52_428_800 (50 MiB)
-    maxCompressionRatio?: number;    // Default: 100
-    blockPathTraversal?: boolean;    // Default: true
-    blockEncrypted?: boolean;        // Default: true
-    blockNestedArchives?: boolean;   // Default: true
-  };
-
-  svg?: {
-    rejectActiveContent?: boolean;      // Default: true
-    rejectExternalReferences?: boolean; // Default: true
-    rejectDtd?: boolean;                // Default: true
-  };
-
-  pdf?: {
-    rejectActiveContent?: boolean;   // Default: true
-  };
-}
-```
+| Option | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `maxBytes` | `number` | *Required* | Maximum file size in bytes (finite, `> 0`). |
+| `minBytes` | `number` | `1` | Minimum file size in bytes (finite, `>= 0`, `<= maxBytes`). |
+| `allow` | `readonly AllowedMime[]` | *Required* | Non-empty allowlist of permitted MIME types. |
+| `strictMimeMatch` | `boolean` | `true` | Reject mismatches between `declaredMime` and detected MIME. |
+| `strictExtensionMatch` | `boolean` | `true` | Reject mismatches between filename extension and detected MIME. |
+| `filename.blockDoubleExtensions` | `boolean` | `true` | Reject dangerous inner extensions (e.g., `.php.jpg`, `.exe.png`). |
+| `filename.maxLength` | `number` | `255` | Maximum filename length (positive integer). |
+| `image.maxWidth` | `number` | `8192` | Maximum image width in pixels. |
+| `image.maxHeight` | `number` | `8192` | Maximum image height in pixels. |
+| `image.maxPixels` | `number` | `25_000_000` | Maximum `width * height` (checked before width/height). |
+| `image.rejectTrailingData` | `boolean` | `false` | Reject bytes after `IEND` / `EOI` / `RIFF` end / GIF trailer (otherwise warns). |
+| `zip.maxEntries` | `number` | `500` | Maximum Central Directory entries (positive integer). |
+| `zip.maxUncompressedBytes` | `number` | `52_428_800` | Maximum total declared uncompressed size (50 MiB). |
+| `zip.maxCompressionRatio` | `number` | `100` | Maximum `uncompressed / compressed` ratio (entries & aggregate `> 4 KiB`). |
+| `zip.blockPathTraversal` | `boolean` | `true` | Block `..`, leading `/` or `\`, Windows drives, and null bytes. |
+| `zip.blockEncrypted` | `boolean` | `true` | Block encrypted flag bits 0/6 and WinZip AES method 99. |
+| `zip.blockNestedArchives` | `boolean` | `true` | Block nested `.zip`, `.tar`, `.gz`, `.tgz`, `.rar`, `.7z`, `.jar`, `.apk`. |
+| `svg.rejectActiveContent` | `boolean` | `true` | Block active elements, `on*` attributes, SMIL scripts, and active URIs. |
+| `svg.rejectExternalReferences` | `boolean` | `true` | Block `http:`, `https:`, and `//` in attributes, CSS `url()`, `@import`, PIs. |
+| `svg.rejectDtd` | `boolean` | `true` | Block `<!DOCTYPE>` and `<!ENTITY>` declarations. |
+| `pdf.rejectActiveContent` | `boolean` | `true` | Block active PDF name tokens (with `#XX` hex-escape normalization). |
 
 ### Verdict Shape
 
 ```ts
-type GuardVerdict =
-  | {
-      ok: true;
-      detectedMime: AllowedMime;
-      extension: string;       // Canonical lowercase extension without dot (e.g. "png", "jpg")
-      size: number;
-      safeFilename?: string;   // Trimmed filename when context.filename / File.name was provided
-      meta: {
-        width?: number;
-        height?: number;
-        pixels?: number;
-        zipEntries?: number;
-        zipUncompressedBytes?: number;
-      };
-      warnings: string[];
-    }
-  | {
-      ok: false;
-      code: RejectionCode;
-      message: string;
-      detectedMime?: AllowedMime;
-      details?: Record<string, unknown>;
-    };
+type GuardVerdict = GuardAcceptance | GuardRejection;
+
+interface GuardAcceptance {
+  ok: true;
+  detectedMime: AllowedMime;
+  extension: string;       // Canonical lowercase extension without dot (e.g. "png", "jpg")
+  size: number;
+  safeFilename?: string;   // Trimmed filename when context.filename / File.name was provided
+  meta: {
+    width?: number;
+    height?: number;
+    pixels?: number;
+    zipEntries?: number;
+    zipUncompressedBytes?: number;
+  };
+  warnings: string[];
+}
+
+interface GuardRejection {
+  ok: false;
+  code: RejectionCode;
+  message: string;
+  detectedMime?: AllowedMime;
+  details?: Record<string, unknown>;
+}
 ```
 
 ### Rejection Codes
@@ -245,6 +283,15 @@ type GuardVerdict =
 | **ZIP** | `ZIP_TOO_MANY_ENTRIES`, `ZIP_UNCOMPRESSED_TOO_LARGE`, `ZIP_BOMB_RATIO`, `ZIP_PATH_TRAVERSAL`, `ZIP_ENCRYPTED_ENTRY`, `ZIP_NESTED_ARCHIVE` |
 | **SVG** | `SVG_ACTIVE_CONTENT`, `SVG_EXTERNAL_REFERENCE`, `SVG_DTD_DISALLOWED` |
 | **PDF** | `PDF_ACTIVE_CONTENT` |
+
+---
+
+## Documentation & Project Links
+
+- [Interactive Docs & Live Playground](https://szwedzik.github.io/blobguard/)
+- [Security Policy (`SECURITY.md`)](./SECURITY.md)
+- [Changelog (`CHANGELOG.md`)](./CHANGELOG.md)
+- [Issue Tracker](https://github.com/szwedzik/blobguard/issues)
 
 ---
 

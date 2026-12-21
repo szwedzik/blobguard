@@ -5,9 +5,19 @@
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
+  "homepage": "https://szwedzik.github.io/blobguard/",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/szwedzik/blobguard.git"
+  },
+  "bugs": {
+    "url": "https://github.com/szwedzik/blobguard/issues"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "keywords": [
     "upload",
@@ -22,7 +32,7 @@
   ],
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
-  "types": "./dist/index.d.cts",
+  "types": "./dist/index.d.ts",
   "exports": {
     ".": {
       "import": {
@@ -51,8 +61,10 @@
   ],
   "scripts": {
     "build": "tsdown",
-    "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.universal.json --noEmit",
+    "test": "vitest run",
+    "verify": "node scripts/verify-dist.mjs",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build && npm run verify"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
