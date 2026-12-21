@@ -1,6 +1,7 @@
 # blobguard
 
 [![CI](https://github.com/szwedzik/blobguard/actions/workflows/ci.yml/badge.svg)](https://github.com/szwedzik/blobguard/actions/workflows/ci.yml)
+[![npm version](https://img.shields.io/npm/v/blobguard.svg)](https://www.npmjs.com/package/blobguard)
 [![Docs](https://img.shields.io/badge/docs-GitHub%20Pages-881351)](https://szwedzik.github.io/blobguard-docs/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](./package.json)

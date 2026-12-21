@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "description": "Zero-dependency, universal TypeScript pre-flight security validator for untrusted file uploads.",
   "license": "MIT",
+  "author": "szwedzik",
   "type": "module",
   "sideEffects": false,
   "homepage": "https://szwedzik.github.io/blobguard-docs/",
