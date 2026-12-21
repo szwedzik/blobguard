@@ -1,5 +1,9 @@
 # Contributing to blobguard
 
+Everyone taking part follows the [Code of Conduct](./CODE_OF_CONDUCT.md). See
+[ARCHITECTURE.md](./ARCHITECTURE.md) for how the code is organized and
+[GOVERNANCE.md](./GOVERNANCE.md) for how decisions are made.
+
 ## Setup
 
 ```sh
@@ -11,7 +15,7 @@ npm run hooks:install   # enables the Conventional Commits commit-msg hook
 
 ```sh
 npm run typecheck
-npm test
+npm test                # or `npm run test:coverage`, as CI runs it (fails below 90% statements / 80% branches)
 npm run format:check    # `npm run format` fixes formatting
 npm run build
 npm run verify          # bundle isolation, TSDoc and ESM/CJS load checks

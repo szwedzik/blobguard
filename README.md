@@ -294,6 +294,8 @@ interface GuardRejection {
 - [Security Policy (`SECURITY.md`)](./SECURITY.md)
 - [Changelog (`CHANGELOG.md`)](./CHANGELOG.md)
 - [Issue Tracker](https://github.com/szwedzik/blobguard/issues)
+- [Contributing (`CONTRIBUTING.md`)](./CONTRIBUTING.md) and [Code of Conduct](./CODE_OF_CONDUCT.md)
+- [Architecture](./ARCHITECTURE.md), [Assurance Case](./ASSURANCE_CASE.md), [Governance](./GOVERNANCE.md) and [Roadmap](./ROADMAP.md)
 
 ---
 
