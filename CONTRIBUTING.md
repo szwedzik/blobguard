@@ -44,24 +44,21 @@ Types: `feat`, `fix`, `refactor`, `docs`, `test`, `chore`, `ci`, `perf`, `build`
 
 ## Releasing
 
-Pushing to `main` never publishes. When `main` holds everything that should ship:
+Pushing to `main` never publishes, and the version only changes when you change it:
 
-1. Add the release to `CHANGELOG.md` and push it.
-2. Run **Actions → Release to npm → Run workflow** (on `main`).
+1. Open a PR titled `chore(release): vX.Y.Z` that sets the version
+   (`npm version patch --no-git-tag-version`, or `minor`/`major` when a release needs it)
+   and adds a `## [X.Y.Z]` entry to `CHANGELOG.md`. Merge it once checks pass.
+2. Run **Actions → Release to npm → Run workflow** on `main`.
 
-The workflow tests and builds, bumps `package.json`, publishes to npm with provenance, then
-pushes a `chore(release): vX.Y.Z` commit, a tag and a GitHub Release whose notes
-`scripts/release-notes.mjs` groups by commit type.
-
-The bump defaults to **patch**; choose **minor** or **major** yourself when a release needs it.
-With **auto** the version comes from every commit since the last release tag: a `!` after
-any type (or a `BREAKING CHANGE:` footer) is a major bump (minor while the version is `0.x`),
-any `feat` is a minor bump, and otherwise it is a patch.
+The workflow refuses to run if that version is already on npm or missing from `CHANGELOG.md`.
+It tests and builds, publishes to npm with provenance, pushes the `vX.Y.Z` tag and creates a
+GitHub Release whose notes `scripts/release-notes.mjs` groups by commit type.
 
 ## Pull requests
 
 Open PRs against `main`. They are squash-merged, so the **PR title becomes the commit on `main`**
-and must be a Conventional Commit header too: it decides the release bump.
+and must be a Conventional Commit header too: it groups the change in the release notes.
 
 The description must use `.github/pull_request_template.md`. The **PR title & template** check
 (`scripts/check-pr.mjs`) fails the PR when the title is not a Conventional Commit header, a
@@ -70,6 +67,13 @@ box is ticked, or any **Checklist** box is unticked. Edit the description and th
 
 Every PR also runs CI on Node 22 and 24, and **Dependency review**, which fails when a PR adds a
 dependency with a known vulnerability.
+
+`main` is protected by the **Protect main** ruleset: nobody pushes to it directly, every change
+needs a PR with 1 approval, resolved review threads, and passing **verify (22)**, **verify (24)**,
+**Dependency review** and **PR title & template** checks, and CodeQL must report no high-severity
+alerts. Only squash merges are allowed, and force pushes and deletion are blocked. Repository
+admins can bypass these requirements only when merging a PR (a sole maintainer cannot approve
+their own PR). Release tags (`v*`) cannot be moved or deleted.
 
 Changes to public behavior (accepted/rejected inputs, policy options, rejection codes) must also
 update `README.md` and the documentation site in the `blobguard-docs` repository.
