@@ -6,6 +6,8 @@
 
 /**
  * MIME types supported by `blobguard`'s magic-byte sniffer and format inspectors.
+ *
+ * @see https://szwedzik.github.io/blobguard-docs/guide/formats
  */
 export type AllowedMime =
   | "image/png"
@@ -18,6 +20,17 @@ export type AllowedMime =
 
 /**
  * Machine-readable reason code returned when {@link GuardVerdict} has `ok: false`.
+ *
+ * Grouped by pipeline stage:
+ * - **Size & type:** `EMPTY_FILE`, `FILE_TOO_SMALL`, `FILE_TOO_LARGE`, `UNSAFE_FILENAME`,
+ *   `UNSUPPORTED_TYPE`, `DISALLOWED_MIME`, `MIME_MISMATCH`, `EXTENSION_MISMATCH`, `MALFORMED_FILE`
+ * - **Images:** `IMAGE_PIXEL_FLOOD`, `IMAGE_DIMENSIONS_EXCEEDED`, `TRAILING_DATA_DETECTED`
+ * - **ZIP:** `ZIP_TOO_MANY_ENTRIES`, `ZIP_UNCOMPRESSED_TOO_LARGE`, `ZIP_BOMB_RATIO`,
+ *   `ZIP_PATH_TRAVERSAL`, `ZIP_ENCRYPTED_ENTRY`, `ZIP_NESTED_ARCHIVE`
+ * - **SVG:** `SVG_ACTIVE_CONTENT`, `SVG_EXTERNAL_REFERENCE`, `SVG_DTD_DISALLOWED`
+ * - **PDF:** `PDF_ACTIVE_CONTENT`
+ *
+ * @see https://szwedzik.github.io/blobguard-docs/reference/rejection-codes
  */
 export type RejectionCode =
   | "EMPTY_FILE"
@@ -45,6 +58,8 @@ export type RejectionCode =
 
 /**
  * Controls for filename hygiene checks when `context.filename` (or `File.name`) is supplied.
+ *
+ * @see https://szwedzik.github.io/blobguard-docs/reference/policy#filenamepolicy
  */
 export interface FilenamePolicy {
   /**
@@ -64,6 +79,8 @@ export interface FilenamePolicy {
 
 /**
  * Controls enforced by the PNG, JPEG, WebP, and GIF binary inspectors.
+ *
+ * @see https://szwedzik.github.io/blobguard-docs/reference/policy#imagepolicy
  */
 export interface ImagePolicy {
   /**
@@ -99,6 +116,8 @@ export interface ImagePolicy {
  * Controls enforced by the raw EOCD + Central Directory ZIP inspector.
  *
  * `blobguard` never decompresses ZIP entries; all checks operate strictly on header metadata.
+ *
+ * @see https://szwedzik.github.io/blobguard-docs/reference/policy#zippolicy
  */
 export interface ZipPolicy {
   /**
@@ -146,6 +165,8 @@ export interface ZipPolicy {
 
 /**
  * Controls enforced by the UTF-8 linear SVG token and CSS scanner.
+ *
+ * @see https://szwedzik.github.io/blobguard-docs/reference/policy#svgpolicy
  */
 export interface SvgPolicy {
   /**
@@ -176,6 +197,8 @@ export interface SvgPolicy {
 
 /**
  * Controls enforced by the PDF header, trailer, and active name-token scanner.
+ *
+ * @see https://szwedzik.github.io/blobguard-docs/reference/policy#pdfpolicy
  */
 export interface PdfPolicy {
   /**
@@ -192,6 +215,8 @@ export interface PdfPolicy {
  * Configuration passed to `createGuard`.
  *
  * All limits are validated eagerly; invalid configurations throw `RangeError` or `TypeError`.
+ *
+ * @see https://szwedzik.github.io/blobguard-docs/reference/policy
  */
 export interface GuardPolicy {
   /**
@@ -270,9 +295,18 @@ export interface VerdictMeta {
 
 /**
  * Verdict returned when an upload passes every pipeline stage and format inspector.
+ *
+ * Narrowed automatically when checking `if (verdict.ok)`.
+ *
+ * @see https://szwedzik.github.io/blobguard-docs/reference/api#guardverdict
  */
 export interface GuardAcceptance {
-  /** Discriminant indicating the upload passed validation. */
+  /**
+   * `true` when the upload passed every pipeline stage and format inspector.
+   *
+   * Checking `if (verdict.ok)` narrows `verdict` to {@link GuardAcceptance}, guaranteeing
+   * `detectedMime`, `extension`, `size`, `meta`, and `warnings` are present.
+   */
   ok: true;
   /** True MIME type detected from file magic bytes and structure. */
   detectedMime: AllowedMime;
@@ -280,38 +314,81 @@ export interface GuardAcceptance {
   extension: string;
   /** Actual byte length of the inspected payload. */
   size: number;
-  /** Trimmed, validated filename when `context.filename` (or `File.name`) was provided. */
+  /**
+   * Trimmed, validated filename when `context.filename` (or `File.name`) was provided.
+   * Always safe from control/BiDi characters, path separators, `..`, and dangerous double extensions.
+   */
   safeFilename?: string;
-  /** Extracted structural metadata (dimensions for images, counts/sizes for ZIP). */
+  /**
+   * Extracted structural metadata: `width`, `height`, and `pixels` for images;
+   * `zipEntries` and `zipUncompressedBytes` for ZIP archives; `{}` for SVG and PDF.
+   */
   meta: VerdictMeta;
-  /** Non-fatal inspection warnings (e.g., trailing bytes when `rejectTrailingData` is `false`). */
+  /**
+   * Non-fatal inspection warnings, such as trailing bytes after `IEND` / `EOI` / RIFF end /
+   * GIF trailer when `image.rejectTrailingData` is `false`.
+   */
   warnings: string[];
 }
 
 /**
  * Verdict returned when an upload is rejected by any pipeline stage or format inspector.
+ *
+ * Narrowed automatically in the `else` branch of `if (verdict.ok)` or when checking `if (!verdict.ok)`.
+ *
+ * @see https://szwedzik.github.io/blobguard-docs/reference/api#guardverdict
  */
 export interface GuardRejection {
-  /** Discriminant indicating the upload failed validation. */
+  /**
+   * `false` when the upload was rejected by a pipeline stage or format inspector.
+   *
+   * Checking `if (!verdict.ok)` narrows `verdict` to {@link GuardRejection}, guaranteeing
+   * `code` and `message` are present (with optional `detectedMime` and `details`).
+   */
   ok: false;
-  /** Machine-readable rejection code suitable for API responses and telemetry. */
+  /**
+   * Machine-readable rejection code suitable for API responses, HTTP status mapping, and telemetry.
+   *
+   * @see https://szwedzik.github.io/blobguard-docs/reference/rejection-codes
+   */
   code: RejectionCode;
   /** Human-readable explanation of why the upload was rejected. */
   message: string;
   /** Sniffed MIME type when rejection occurred after magic-byte detection. */
   detectedMime?: AllowedMime;
-  /** Optional structured diagnostic context (e.g., `{ width, height, maxPixels }`). */
+  /**
+   * Optional structured diagnostic context for logging or debugging
+   * (e.g., `{ width, height, maxPixels }` for pixel floods or `{ token, offset }` for PDF).
+   */
   details?: Record<string, unknown>;
 }
 
 /**
  * Discriminated union returned by `inspect`, `inspectBlob`, and `inspectFilePath`.
- * Narrow on `verdict.ok` to access {@link GuardAcceptance} or {@link GuardRejection}.
+ *
+ * Check `verdict.ok` to narrow cleanly to {@link GuardAcceptance} (`true`) or
+ * {@link GuardRejection} (`false`).
+ *
+ * @example
+ * ```ts
+ * const verdict = guard.inspect(bytes, { filename: "avatar.png" });
+ * if (verdict.ok) {
+ *   // Narrowed to GuardAcceptance
+ *   console.log(verdict.detectedMime, verdict.extension, verdict.meta.width);
+ * } else {
+ *   // Narrowed to GuardRejection
+ *   console.warn(verdict.code, verdict.message, verdict.details);
+ * }
+ * ```
+ *
+ * @see https://szwedzik.github.io/blobguard-docs/reference/api
  */
 export type GuardVerdict = GuardAcceptance | GuardRejection;
 
 /**
  * Immutable upload validator returned by `createGuard`.
+ *
+ * @see https://szwedzik.github.io/blobguard-docs/reference/api#uploadguard
  */
 export interface UploadGuard {
   /**
@@ -323,6 +400,17 @@ export interface UploadGuard {
    * @param context - Optional untrusted filename and declared MIME metadata.
    * @returns A structured {@link GuardVerdict} without mutating `bytes`.
    * @throws {TypeError} If `bytes` is not a `Uint8Array`.
+   *
+   * @example
+   * ```ts
+   * const verdict = guard.inspect(bytes, {
+   *   filename: "photo.jpg",
+   *   declaredMime: "image/jpeg",
+   * });
+   * if (!verdict.ok) {
+   *   throw new Error(`${verdict.code}: ${verdict.message}`);
+   * }
+   * ```
    */
   inspect(bytes: Uint8Array, context?: InspectContext): GuardVerdict;
   /**
@@ -336,6 +424,16 @@ export interface UploadGuard {
    * @param context - Optional explicit metadata overriding `File.name` / `File.type`.
    * @returns A promise resolving to a structured {@link GuardVerdict}.
    * @throws {TypeError} If `blob` is not a valid `Blob`-like object.
+   *
+   * @example
+   * ```ts
+   * const verdict = await guard.inspectBlob(file);
+   * if (verdict.ok) {
+   *   console.log(verdict.detectedMime, verdict.safeFilename);
+   * } else {
+   *   console.warn(verdict.code, verdict.message);
+   * }
+   * ```
    */
   inspectBlob(blob: Blob, context?: InspectContext): Promise<GuardVerdict>;
 }

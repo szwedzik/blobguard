@@ -427,7 +427,15 @@ async function inspectBlobImpl(
  *   filename: "avatar.png",
  *   declaredMime: "image/png",
  * });
+ * if (verdict.ok) {
+ *   console.log(verdict.detectedMime, verdict.meta.width, verdict.meta.height);
+ * } else {
+ *   console.warn(verdict.code, verdict.message);
+ * }
  * ```
+ *
+ * @see https://szwedzik.github.io/blobguard-docs/reference/api
+ * @see https://szwedzik.github.io/blobguard-docs/guide/pipeline
  */
 export function createGuard(policy: GuardPolicy): UploadGuard {
   const resolved = resolvePolicy(policy);

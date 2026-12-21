@@ -64,7 +64,12 @@ async function readBoundedBytes(filePath: string, maxToAllocate: number): Promis
  *   filename: "report.pdf",
  *   declaredMime: "application/pdf",
  * });
+ * if (!verdict.ok) {
+ *   console.warn(verdict.code, verdict.message);
+ * }
  * ```
+ *
+ * @see https://szwedzik.github.io/blobguard-docs/reference/api#inspectfilepath-guard-filepath-context
  */
 export async function inspectFilePath(
   guard: UploadGuard,
