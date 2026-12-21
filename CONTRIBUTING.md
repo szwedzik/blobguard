@@ -53,10 +53,10 @@ The workflow tests and builds, bumps `package.json`, publishes to npm with prove
 pushes a `chore(release): vX.Y.Z` commit, a tag and a GitHub Release whose notes
 `scripts/release-notes.mjs` groups by commit type.
 
-With **bump: auto** the version comes from every commit since the last release tag: a `!` after
+The bump defaults to **patch**; choose **minor** or **major** yourself when a release needs it.
+With **auto** the version comes from every commit since the last release tag: a `!` after
 any type (or a `BREAKING CHANGE:` footer) is a major bump (minor while the version is `0.x`),
-any `feat` is a minor bump, and otherwise it is a patch. Pick `patch`, `minor` or `major` in
-the dropdown to override it.
+any `feat` is a minor bump, and otherwise it is a patch.
 
 ## Pull requests
 
