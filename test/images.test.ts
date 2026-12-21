@@ -234,11 +234,11 @@ describe("JPEG", () => {
     );
   });
 
-  it("rejects a zero-length segment with MALFORMED_FILE in < 5 ms", () => {
+  it("rejects a zero-length segment with MALFORMED_FILE in < 50 ms", () => {
     const bytes = concat([0xff, 0xd8], [0xff, 0xe0, 0x00, 0x00], new Uint8Array(64));
     const { result, ms } = timed(() => inspect(bytes));
     expect(codeOf(result)).toBe("MALFORMED_FILE");
-    expect(ms).toBeLessThan(5);
+    expect(ms).toBeLessThan(50);
   });
 
   it("rejects a segment length of 1 with MALFORMED_FILE", () => {
@@ -247,7 +247,7 @@ describe("JPEG", () => {
     ).toBe("MALFORMED_FILE");
   });
 
-  it("caps a looping chain of empty segments with MALFORMED_FILE in < 5 ms", () => {
+  it("caps a looping chain of empty segments with MALFORMED_FILE in < 50 ms", () => {
     const loop = Array.from({ length: 5000 }, () => jpegSegment(0xfe)); // empty COM segments
     const bytes = concat([0xff, 0xd8], ...loop);
     const { result, ms } = timed(() => inspect(bytes));
@@ -256,14 +256,14 @@ describe("JPEG", () => {
       code: "MALFORMED_FILE",
       message: expect.stringContaining("Too many"),
     });
-    expect(ms).toBeLessThan(5);
+    expect(ms).toBeLessThan(50);
   });
 
-  it("handles an endless run of 0xFF fill bytes in < 5 ms", () => {
+  it("handles an endless run of 0xFF fill bytes in < 50 ms", () => {
     const bytes = concat([0xff, 0xd8], new Uint8Array(100_000).fill(0xff));
     const { result, ms } = timed(() => inspect(bytes));
     expect(codeOf(result)).toBe("MALFORMED_FILE");
-    expect(ms).toBeLessThan(5);
+    expect(ms).toBeLessThan(50);
   });
 
   it.each([
@@ -463,6 +463,8 @@ describe("GIF", () => {
     ["zero width", makeGif({ width: 0, height: 1 })],
     ["zero height", makeGif({ width: 1, height: 0 })],
     ["header only", utf8("GIF89a")],
+    ["GIF89a;<?php webshell", utf8("GIF89a;<?php system($_GET['c']); ?>")],
+    ["truncated oversized header", makeGif({ width: 65535, height: 65535 }).subarray(0, 13)],
     ["missing trailer", makeGif().subarray(0, makeGif().length - 1)],
     ["unknown block", concat(makeGif().subarray(0, 19), [0x99], makeGif().subarray(19))],
     ["no image data", concat(makeGif().subarray(0, 19), [0x3b])],

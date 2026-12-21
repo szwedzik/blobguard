@@ -1,6 +1,6 @@
 {
   "name": "blobguard",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Zero-dependency, universal TypeScript pre-flight security validator for untrusted file uploads.",
   "license": "MIT",
   "author": "Paweł Łukasiewicz",
@@ -73,6 +73,7 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage --coverage.include=src/** --coverage.reporter=text-summary --coverage.thresholds.statements=90 --coverage.thresholds.branches=80",
     "verify": "node scripts/verify-dist.mjs",
+    "bench": "node scripts/bench.mjs",
     "prepublishOnly": "npm run typecheck && npm test && npm run build && npm run verify",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

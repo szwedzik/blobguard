@@ -379,4 +379,16 @@ describe("SVG — entity decoding", () => {
       "OK",
     );
   });
+
+  it("handles entity-dense 2 MB attributes quickly without single-character churn", () => {
+    const dense = "&#".repeat(1_000_000);
+    const svg = makeSvg(`<rect data-x="${dense}"/>`);
+    const started = performance.now();
+    const verdict = createGuard({ maxBytes: 4 * 1024 * 1024, allow: ["image/svg+xml"] }).inspect(
+      svg,
+    );
+    const elapsedMs = performance.now() - started;
+    expect(verdict.ok).toBe(true);
+    expect(elapsedMs).toBeLessThan(500);
+  });
 });

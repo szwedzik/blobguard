@@ -86,6 +86,14 @@ const DANGEROUS_PDF_NAMES: ReadonlySet<string> = new Set([
   "Encrypt",
 ]);
 
+const ASCII_TABLE_SIZE = 256;
+/** Lookup table of valid leading bytes for dangerous PDF names (plus `#` for hex escapes). */
+const DANGEROUS_FIRST_BYTES = new Uint8Array(ASCII_TABLE_SIZE);
+DANGEROUS_FIRST_BYTES[BYTE_HASH] = 1;
+for (const dangerousName of DANGEROUS_PDF_NAMES) {
+  DANGEROUS_FIRST_BYTES[dangerousName.charCodeAt(0)] = 1;
+}
+
 /**
  * Check whether `byte` is a PDF whitespace character per ISO 32000-1 §7.2.2.
  *
@@ -138,27 +146,21 @@ function parseHexNibble(byte: number): number {
 }
 
 /**
- * Validate a PDF file's `%PDF-X.Y` header, trailing `%%EOF` marker, and active name tokens.
- *
- * Decodes `#XX` hex escapes within PDF name tokens (for example `/J#61vaScript` → `/JavaScript`)
- * in a single linear pass with zero backtracking regexes.
+ * Validate the `%PDF-X.Y` header and trailing `%%EOF` trailer marker.
  *
  * @param bytes - Untrusted PDF file bytes.
- * @param policy - Resolved guard policy controlling `pdf.rejectActiveContent`.
- * @returns `{ ok: true, meta: {} }` when valid and clean, or a `PDF_ACTIVE_CONTENT` rejection.
- * @throws {MalformedError} If the `%PDF-` header, version digits, or `%%EOF` trailer are missing/invalid.
+ * @returns The byte offset immediately after `%PDF-X.Y` where token scanning begins.
+ * @throws {MalformedError} If the header, version digits, or `%%EOF` trailer are missing/invalid.
  */
-export function inspectPdf(bytes: Uint8Array, policy: ResolvedPolicy): InspectorResult {
+function validatePdfFraming(bytes: Uint8Array): number {
   const size = bytes.byteLength;
   const headerOffset = findPdfHeader(bytes);
   if (headerOffset < 0) {
     throw new MalformedError("Missing %PDF- header within first 1024 bytes");
   }
+  const bodyStartOffset = headerOffset + PDF_VERSION_HEADER_LENGTH;
+  if (bodyStartOffset > size) throw new MalformedError("Truncated %PDF- version header");
 
-  // Require `%PDF-X.Y` version header (8 bytes total, e.g. `%PDF-1.4`).
-  if (headerOffset + PDF_VERSION_HEADER_LENGTH > size) {
-    throw new MalformedError("Truncated %PDF- version header");
-  }
   const majorVersionByte = bytes[headerOffset + PDF_VERSION_MAJOR_OFFSET] as number;
   const dotByte = bytes[headerOffset + PDF_VERSION_DOT_OFFSET] as number;
   const minorVersionByte = bytes[headerOffset + PDF_VERSION_MINOR_OFFSET] as number;
@@ -172,73 +174,92 @@ export function inspectPdf(bytes: Uint8Array, policy: ResolvedPolicy): Inspector
     throw new MalformedError("Invalid %PDF- version header");
   }
 
-  // Verify `%%EOF` near the end of the file (within the trailing 2 KiB window, after the header).
-  const minEofStart = Math.max(headerOffset + PDF_VERSION_HEADER_LENGTH, size - PDF_EOF_WINDOW);
+  const minEofStart = Math.max(bodyStartOffset, size - PDF_EOF_WINDOW);
   const eofOffset = lastIndexOfBytes(
     bytes,
     PDF_EOF_MARKER,
     size - PDF_EOF_MARKER.length,
     minEofStart,
   );
-  if (eofOffset < 0) {
-    throw new MalformedError("Missing %%EOF trailer marker near end of PDF");
-  }
+  if (eofOffset < 0) throw new MalformedError("Missing %%EOF trailer marker near end of PDF");
+  return bodyStartOffset;
+}
 
-  if (policy.pdf.rejectActiveContent) {
-    let byteIndex = headerOffset + PDF_VERSION_HEADER_LENGTH;
-    while (byteIndex < size) {
-      if (bytes[byteIndex] !== BYTE_SLASH) {
-        byteIndex++;
-        continue;
-      }
+/**
+ * Decode a single PDF `/name` token starting at `slashOffset`, normalizing `#XX` hex escapes.
+ *
+ * @param bytes - Complete PDF byte buffer.
+ * @param slashOffset - Byte offset of the leading `/`.
+ * @returns Decoded name (or `undefined` if longer than {@link MAX_DECODED_NAME_LEN}) and next offset.
+ */
+function readPdfNameToken(
+  bytes: Uint8Array,
+  slashOffset: number,
+): { name: string | undefined; nextOffset: number } {
+  const size = bytes.byteLength;
+  let cursor = slashOffset + 1;
+  let decodedName = "";
+  let exceedsMaxLength = false;
 
-      const tokenOffset = byteIndex;
-      let tokenEndIndex = byteIndex + 1;
-      let decodedName = "";
-      let exceedsMaxNameLength = false;
-
-      while (tokenEndIndex < size) {
-        const byte = bytes[tokenEndIndex] as number;
-        if (isPdfWhitespace(byte) || isPdfDelimiter(byte)) break;
-
-        if (!exceedsMaxNameLength) {
-          if (byte === BYTE_HASH && tokenEndIndex + PDF_HEX_SECOND_NIBBLE_OFFSET < size) {
-            const highNibble = parseHexNibble(bytes[tokenEndIndex + 1] as number);
-            const lowNibble = parseHexNibble(
-              bytes[tokenEndIndex + PDF_HEX_SECOND_NIBBLE_OFFSET] as number,
-            );
-            if (highNibble >= 0 && lowNibble >= 0) {
-              decodedName += String.fromCharCode((highNibble << HEX_HIGH_NIBBLE_SHIFT) | lowNibble);
-              tokenEndIndex += PDF_HEX_ESCAPE_LENGTH;
-            } else {
-              decodedName += "#";
-              tokenEndIndex += 1;
-            }
-          } else {
-            decodedName += String.fromCharCode(byte);
-            tokenEndIndex += 1;
-          }
-          if (decodedName.length > MAX_DECODED_NAME_LEN) {
-            exceedsMaxNameLength = true;
-          }
-        } else {
-          tokenEndIndex += 1;
-        }
-      }
-
-      if (!exceedsMaxNameLength && DANGEROUS_PDF_NAMES.has(decodedName)) {
-        return {
-          ok: false,
-          code: "PDF_ACTIVE_CONTENT",
-          message: `PDF contains active content token /${decodedName}`,
-          details: { token: `/${decodedName}`, offset: tokenOffset },
-        };
-      }
-
-      // `tokenEndIndex` is guaranteed >= `byteIndex + 1`; if it points at `/`, the next iteration scans it.
-      byteIndex = tokenEndIndex;
+  while (cursor < size) {
+    const byte = bytes[cursor] as number;
+    if (isPdfWhitespace(byte) || isPdfDelimiter(byte)) break;
+    if (exceedsMaxLength) {
+      cursor += 1;
+      continue;
     }
+    if (byte === BYTE_HASH && cursor + PDF_HEX_SECOND_NIBBLE_OFFSET < size) {
+      const highNibble = parseHexNibble(bytes[cursor + 1] as number);
+      const lowNibble = parseHexNibble(bytes[cursor + PDF_HEX_SECOND_NIBBLE_OFFSET] as number);
+      if (highNibble >= 0 && lowNibble >= 0) {
+        decodedName += String.fromCharCode((highNibble << HEX_HIGH_NIBBLE_SHIFT) | lowNibble);
+        cursor += PDF_HEX_ESCAPE_LENGTH;
+      } else {
+        decodedName += "#";
+        cursor += 1;
+      }
+    } else {
+      decodedName += String.fromCharCode(byte);
+      cursor += 1;
+    }
+    if (decodedName.length > MAX_DECODED_NAME_LEN) exceedsMaxLength = true;
   }
 
+  return { name: exceedsMaxLength ? undefined : decodedName, nextOffset: cursor };
+}
+
+/**
+ * Validate a PDF file's `%PDF-X.Y` header, trailing `%%EOF` marker, and active name tokens.
+ *
+ * @param bytes - Untrusted PDF file bytes.
+ * @param policy - Resolved guard policy controlling `pdf.rejectActiveContent`.
+ * @returns `{ ok: true, meta: {} }` when valid and clean, or a `PDF_ACTIVE_CONTENT` rejection.
+ * @throws {MalformedError} If the `%PDF-` header, version digits, or `%%EOF` trailer are missing/invalid.
+ */
+export function inspectPdf(bytes: Uint8Array, policy: ResolvedPolicy): InspectorResult {
+  const bodyStartOffset = validatePdfFraming(bytes);
+  if (!policy.pdf.rejectActiveContent) return { ok: true, meta: {} };
+
+  let byteIndex = bodyStartOffset;
+  while (byteIndex < bytes.byteLength) {
+    const slashOffset = bytes.indexOf(BYTE_SLASH, byteIndex);
+    if (slashOffset < 0) break;
+    const firstByte = bytes[slashOffset + 1];
+    if (firstByte === undefined) break;
+    if (DANGEROUS_FIRST_BYTES[firstByte] === 0) {
+      byteIndex = slashOffset + 1;
+      continue;
+    }
+    const { name, nextOffset } = readPdfNameToken(bytes, slashOffset);
+    if (name !== undefined && DANGEROUS_PDF_NAMES.has(name)) {
+      return {
+        ok: false,
+        code: "PDF_ACTIVE_CONTENT",
+        message: `PDF contains active content token /${name}`,
+        details: { token: `/${name}`, offset: slashOffset },
+      };
+    }
+    byteIndex = nextOffset;
+  }
   return { ok: true, meta: {} };
 }
