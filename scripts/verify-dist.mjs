@@ -11,7 +11,14 @@ const pkg = JSON.parse(fs.readFileSync(path.join(cwd, "package.json"), "utf8"));
 if (pkg.dependencies && Object.keys(pkg.dependencies).length > 0) {
   throw new Error("Non-empty dependencies in package.json: " + JSON.stringify(pkg.dependencies));
 }
-const allowedDev = new Set(["typescript", "tsdown", "vitest", "@types/node", "prettier"]);
+const allowedDev = new Set([
+  "typescript",
+  "tsdown",
+  "vitest",
+  "@types/node",
+  "prettier",
+  "fast-check",
+]);
 for (const k of Object.keys(pkg.devDependencies ?? {})) {
   if (!allowedDev.has(k)) throw new Error("Disallowed devDependency: " + k);
 }
