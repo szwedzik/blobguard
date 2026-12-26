@@ -1,0 +1,33 @@
+name: Feature request
+description: Suggest a new check, format, policy option or API
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check the [roadmap](https://github.com/szwedzik/blobguard/blob/main/ROADMAP.md) and the [non-goals](https://github.com/szwedzik/blobguard#non-goals--defense-in-depth) first. blobguard keeps zero runtime dependencies and a root entry that runs in every runtime.
+
+        If the request exists because a dangerous file gets past a default policy today, [report it privately](https://github.com/szwedzik/blobguard/security/advisories/new) instead.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do, and what stops you today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: How should it behave? Example API or policy options help, as do links to a format specification.
+    validations:
+      required: true
+  - type: textarea
+    id: impact
+    attributes:
+      label: Security and compatibility impact
+      description: Would it change which files are accepted or rejected by default, or break existing callers? Leave empty if unsure.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered

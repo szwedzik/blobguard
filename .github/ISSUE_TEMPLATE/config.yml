@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/szwedzik/blobguard/security/advisories/new
+    about: A dangerous file is accepted, or a crafted file causes a crash, a hang or high memory use. Report it privately, never in a public issue.
+  - name: Question or help
+    url: https://github.com/szwedzik/blobguard/discussions/categories/q-a
+    about: Ask how to configure a policy or integrate blobguard.
