@@ -18,7 +18,7 @@ const avatarGuard = createGuard({
   image: {
     maxWidth: 4096,
     maxHeight: 4096,
-    maxPixels: 12_000_000,
+    maxPixels: 16_000_000,
     rejectTrailingData: true,
   },
 });

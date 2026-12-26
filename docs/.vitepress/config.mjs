@@ -133,6 +133,7 @@ export default defineConfig({
           { text: "Fail-Closed Pipeline", link: "/guide/pipeline" },
           { text: "Supported Formats", link: "/guide/formats" },
           { text: "Security Model", link: "/guide/security-model" },
+          { text: "Troubleshooting", link: "/guide/troubleshooting" },
         ],
       },
       {

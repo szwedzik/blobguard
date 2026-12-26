@@ -15,7 +15,7 @@ const upload = multer({ dest: INCOMING, limits: { fileSize: MAX_BYTES, files: 1 
 const guard = createGuard({
   maxBytes: MAX_BYTES,
   allow: ["image/png", "image/jpeg", "image/webp", "application/pdf"],
-  image: { maxPixels: 12_000_000 },
+  image: { maxPixels: 16_000_000 },
 });
 
 const app = express();

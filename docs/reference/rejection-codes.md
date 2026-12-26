@@ -4,7 +4,7 @@ description: "All 22 blobguard RejectionCode values, what triggers each one, and
 
 # Rejection Codes
 
-All 22 machine-readable `RejectionCode` values returned when `verdict.ok === false`, along with suggested HTTP status codes for API handlers.
+All 22 machine-readable `RejectionCode` values returned when `verdict.ok === false`, along with suggested HTTP status codes for API handlers. If a legitimate file is rejected, see [Troubleshooting](/guide/troubleshooting).
 
 ## Pipeline & General
 

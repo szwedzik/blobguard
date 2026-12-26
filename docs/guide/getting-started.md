@@ -44,7 +44,7 @@ const avatarGuard = createGuard({
   image: {
     maxWidth: 4096,
     maxHeight: 4096,
-    maxPixels: 12_000_000,
+    maxPixels: 16_000_000,
     rejectTrailingData: true,
   },
 });
@@ -85,7 +85,7 @@ const MAX_BYTES = 4 * 1024 * 1024; // 4 MiB
 const uploadGuard = createGuard({
   maxBytes: MAX_BYTES,
   allow: ["image/png", "image/jpeg", "image/webp"] as const,
-  image: { maxPixels: 12_000_000, rejectTrailingData: true },
+  image: { maxPixels: 16_000_000, rejectTrailingData: true },
 });
 
 export async function POST(request: Request) {

@@ -8,7 +8,7 @@ const MAX_BYTES = 5 * 1024 * 1024;
 const guard = createGuard({
   maxBytes: MAX_BYTES,
   allow: ["image/png", "image/jpeg", "image/webp"],
-  image: { maxPixels: 12_000_000, rejectTrailingData: true },
+  image: { maxPixels: 16_000_000, rejectTrailingData: true },
 });
 
 const app = new Hono<Env>();
