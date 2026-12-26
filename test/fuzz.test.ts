@@ -4,7 +4,7 @@
  *
  * A failing property prints its seed; re-run with `fc.assert(..., { seed, path })` to reproduce.
  */
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { createGuard, type GuardVerdict, type RejectionCode } from "../src/index.js";
 import { ALL_MIMES } from "../src/types.js";
