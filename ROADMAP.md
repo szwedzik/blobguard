@@ -43,7 +43,7 @@ as GitHub issues.
 
 - Fix reported vulnerabilities first, following [SECURITY.md](./SECURITY.md).
 - Stay strictly zero-dependency with a universal root entrypoint.
-- Keep every parser bounded, fail-closed, and documented alongside the [docs site](https://szwedzik.github.io/blobguard-docs/).
+- Keep every parser bounded, fail-closed, and documented alongside the [docs site](https://szwedzik.github.io/blobguard/).
 
 ## Out of Scope
 

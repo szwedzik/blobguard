@@ -4,6 +4,25 @@ All notable changes to `blobguard` are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.2] - 2026-12-26
+
+No API or behavior changes.
+
+### Added
+
+- **How-to guides:** Next.js, Express with Multer, Hono on Cloudflare Workers, SVG XSS, zip bombs and Zip Slip, and a comparison with `file-type`.
+- **Troubleshooting guide:** Why legitimate files get rejected (phone photos, HEIC, design-tool SVGs, interactive PDFs, ZIP64) and what to change.
+- **Runnable examples:** Express, Next.js and Hono apps in `examples/`.
+
+### Changed
+
+- **Documentation moved:** The docs site now lives in `docs/` and is served from <https://szwedzik.github.io/blobguard/>. TSDoc links point to the new address, and old links redirect.
+- **npm metadata:** Clearer package description and more search keywords.
+
+### Fixed
+
+- **Example pixel limits:** README and docs examples used `maxPixels: 12_000_000`, which rejects standard 4032×3024 phone photos. They now use `16_000_000`.
+
 ## [0.2.1] - 2026-12-21
 
 ### Added

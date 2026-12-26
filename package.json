@@ -1,12 +1,12 @@
 {
   "name": "blobguard",
-  "version": "0.2.1",
-  "description": "Zero-dependency, universal TypeScript pre-flight security validator for untrusted file uploads.",
+  "version": "0.2.2",
+  "description": "Validate untrusted file uploads in Node.js, edge runtimes and browsers: magic-byte file type detection plus zip bomb, pixel flood, SVG XSS and active PDF checks. Zero dependencies.",
   "license": "MIT",
   "author": "Paweł Łukasiewicz",
   "type": "module",
   "sideEffects": false,
-  "homepage": "https://szwedzik.github.io/blobguard-docs/",
+  "homepage": "https://szwedzik.github.io/blobguard/",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/szwedzik/blobguard.git"
@@ -21,15 +21,31 @@
     "access": "public"
   },
   "keywords": [
+    "file-upload",
+    "file-upload-security",
+    "file-validation",
+    "file-type",
     "upload",
     "security",
     "validation",
     "mime",
+    "mime-type",
     "magic-bytes",
+    "magic-number",
     "zip-bomb",
+    "zip-slip",
     "pixel-flood",
+    "decompression-bomb",
     "svg",
-    "pdf"
+    "svg-xss",
+    "pdf",
+    "image-validation",
+    "multer",
+    "express",
+    "nextjs",
+    "hono",
+    "cloudflare-workers",
+    "typescript"
   ],
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",

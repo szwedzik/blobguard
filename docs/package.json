@@ -1,0 +1,19 @@
+{
+  "name": "blobguard-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vitepress dev",
+    "build": "vitepress build",
+    "preview": "vitepress preview"
+  },
+  "devDependencies": {
+    "vitepress": "^1.6.3"
+  },
+  "dependencies": {
+    "blobguard": "^0.2.1"
+  },
+  "overrides": {
+    "vite": "^6.4.6"
+  }
+}

@@ -4,11 +4,11 @@ blobguard is a single-maintainer open source project released under the [MIT Lic
 
 ## Roles and responsibilities
 
-| Role            | Who                                       | Responsibilities                                                                                                                                                                                                                                                                                                   |
-| :-------------- | :---------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Maintainer**  | [@szwedzik](https://github.com/szwedzik)  | Owns the repository, the `blobguard` npm package and the [documentation site](https://szwedzik.github.io/blobguard-docs/). Reviews and merges pull requests, triages issues, handles vulnerability reports ([SECURITY.md](./SECURITY.md)), cuts releases and enforces the [Code of Conduct](./CODE_OF_CONDUCT.md). |
-| **Contributor** | Anyone who opens an issue or pull request | Follows [CONTRIBUTING.md](./CONTRIBUTING.md) and the [Code of Conduct](./CODE_OF_CONDUCT.md).                                                                                                                                                                                                                      |
-| **Reporter**    | Anyone who reports a vulnerability        | Reports privately as described in [SECURITY.md](./SECURITY.md) and allows time for a fix before disclosure.                                                                                                                                                                                                        |
+| Role            | Who                                       | Responsibilities                                                                                                                                                                                                                                                                                              |
+| :-------------- | :---------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Maintainer**  | [@szwedzik](https://github.com/szwedzik)  | Owns the repository, the `blobguard` npm package and the [documentation site](https://szwedzik.github.io/blobguard/). Reviews and merges pull requests, triages issues, handles vulnerability reports ([SECURITY.md](./SECURITY.md)), cuts releases and enforces the [Code of Conduct](./CODE_OF_CONDUCT.md). |
+| **Contributor** | Anyone who opens an issue or pull request | Follows [CONTRIBUTING.md](./CONTRIBUTING.md) and the [Code of Conduct](./CODE_OF_CONDUCT.md).                                                                                                                                                                                                                 |
+| **Reporter**    | Anyone who reports a vulnerability        | Reports privately as described in [SECURITY.md](./SECURITY.md) and allows time for a fix before disclosure.                                                                                                                                                                                                   |
 
 ## Decision making
 
@@ -36,9 +36,9 @@ maintainers are listed in this file.
 The project can continue within a week if the maintainer becomes unavailable:
 
 - The maintainer has designated a **GitHub successor** for their account, who can take over the
-  `blobguard` and `blobguard-docs` repositories if the maintainer can no longer act.
+  `blobguard` repository if the maintainer can no longer act.
 - npm releases are published only by the [release workflow](./.github/workflows/release.yml) through
   npm Trusted Publishing (OIDC) from this repository, so whoever controls the repository can publish
   new versions without the maintainer's npm credentials.
-- The documentation site is hosted on GitHub Pages from the `blobguard-docs` repository; there are
-  no separate domains, servers or secrets to hand over.
+- The documentation site is hosted on GitHub Pages from the `docs/` folder of this repository;
+  there are no separate domains, servers or secrets to hand over.

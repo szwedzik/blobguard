@@ -1,0 +1,13 @@
+{
+  "name": "blobguard-example-express",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "blobguard": "^0.2.1",
+    "express": "^5.0.0",
+    "multer": "^2.0.0"
+  }
+}

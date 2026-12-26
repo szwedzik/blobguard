@@ -419,8 +419,8 @@ async function inspectBlobInternal(
  * }
  * ```
  *
- * @see https://szwedzik.github.io/blobguard-docs/reference/api
- * @see https://szwedzik.github.io/blobguard-docs/guide/pipeline
+ * @see https://szwedzik.github.io/blobguard/reference/api
+ * @see https://szwedzik.github.io/blobguard/guide/pipeline
  */
 export function createGuard(policy: GuardPolicy): UploadGuard {
   const resolvedPolicy = resolvePolicy(policy);
