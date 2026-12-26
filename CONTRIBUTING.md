@@ -67,6 +67,12 @@ The workflow refuses to run if that version is already on npm or missing from `C
 It tests and builds, publishes to npm with provenance, pushes the `vX.Y.Z` tag and creates a
 GitHub Release whose notes `scripts/release-notes.mjs` groups by commit type.
 
+## Issues
+
+Open an issue with one of the [templates](https://github.com/szwedzik/blobguard/issues/new/choose).
+Report vulnerabilities privately as described in [SECURITY.md](./SECURITY.md), and ask questions in
+[Discussions](https://github.com/szwedzik/blobguard/discussions/categories/q-a).
+
 ## Pull requests
 
 Open PRs against `main`. They are squash-merged, so the **PR title becomes the commit on `main`**
@@ -81,11 +87,12 @@ Every PR also runs CI on Node 22 and 24, and **Dependency review**, which fails 
 dependency with a known vulnerability.
 
 `main` is protected by the **Protect main** ruleset: nobody pushes to it directly, every change
-needs a PR with 1 approval, resolved review threads, and passing **verify (22)**, **verify (24)**,
+needs a PR with resolved review threads and passing **verify (22)**, **verify (24)**,
 **Dependency review** and **PR title & template** checks, and CodeQL must report no high-severity
-alerts. Only squash merges are allowed, and force pushes and deletion are blocked. Repository
-admins can bypass these requirements only when merging a PR (a sole maintainer cannot approve
-their own PR). Release tags (`v*`) cannot be moved or deleted.
+alerts. Only squash merges are allowed, and force pushes and deletion are blocked. Nobody can
+bypass these rules, admins included. No approval is required while there is a sole maintainer, who
+cannot approve their own PR; require one again when a second maintainer joins. Release tags (`v*`)
+cannot be moved or deleted.
 
 Changes to public behavior (accepted/rejected inputs, policy options, rejection codes) must also
 update `README.md` and the documentation site in [`docs/`](./docs/README.md).

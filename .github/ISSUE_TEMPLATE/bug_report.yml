@@ -1,0 +1,57 @@
+name: Bug report
+description: A safe file is rejected, or a result, type or build is wrong
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Stop if this is a security issue.** If blobguard accepts a file it should reject, or a crafted file makes it crash, hang or use excessive memory, [report it privately](https://github.com/szwedzik/blobguard/security/advisories/new) instead. See the [security policy](https://github.com/szwedzik/blobguard/blob/main/SECURITY.md).
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What is wrong?
+      options:
+        - A safe file is rejected (false positive)
+        - Wrong detected type, metadata or warning
+        - TypeScript types, imports or bundling
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened, and what did you expect?
+      description: For a rejection, include the full verdict (`code`, `message` and `details`).
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction
+      description: >-
+        Smallest code that shows the bug, including your policy and the input as hex, base64 or a short generator.
+        Do not attach malware, or files with private data: issues are public.
+      placeholder: |
+        import { createGuard } from "blobguard";
+
+        const guard = createGuard({ /* your policy */ });
+        console.log(guard.inspect(bytes, { filename: "avatar.png" }));
+      render: ts
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: blobguard version
+      description: Output of `npm ls blobguard`. Please check that the bug still happens on the latest release.
+      placeholder: 0.2.2
+    validations:
+      required: true
+  - type: input
+    id: runtime
+    attributes:
+      label: Runtime and version
+      description: Node.js, Bun, Deno, Cloudflare Workers or browser. Add the bundler or framework if relevant.
+      placeholder: Node.js 24.1, Next.js 16
+    validations:
+      required: true

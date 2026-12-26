@@ -1,0 +1,19 @@
+name: Documentation problem
+description: Something in the README or docs site is wrong, missing or unclear
+labels: [documentation]
+body:
+  - type: input
+    id: location
+    attributes:
+      label: Page
+      description: Link to the page or section.
+      placeholder: https://szwedzik.github.io/blobguard/reference/policy#svgpolicy
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is wrong, missing or unclear?
+      description: Suggest better wording if you have it.
+    validations:
+      required: true
