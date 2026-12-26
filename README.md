@@ -2,15 +2,17 @@
 
 [![CI](https://github.com/szwedzik/blobguard/actions/workflows/ci.yml/badge.svg)](https://github.com/szwedzik/blobguard/actions/workflows/ci.yml)
 [![npm version](https://img.shields.io/npm/v/blobguard.svg)](https://www.npmjs.com/package/blobguard)
-[![Docs](https://img.shields.io/badge/docs-GitHub%20Pages-881351)](https://szwedzik.github.io/blobguard-docs/)
+[![Docs](https://img.shields.io/badge/docs-GitHub%20Pages-881351)](https://szwedzik.github.io/blobguard/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](./package.json)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/18469/badge)](https://www.bestpractices.dev/projects/18469)
 [![Socket Badge](https://badge.socket.dev/npm/package/blobguard)](https://socket.dev/npm/package/blobguard)
 
-Zero-dependency, universal TypeScript pre-flight security validator for untrusted file uploads. Inspects raw bytes (`Uint8Array`, Node `Buffer`, Web `Blob`/`File`, or disk paths) in sub-millisecond time **before** files reach image decoders (`sharp`), archive extractors, PDF renderers, or object storage.
+**Validate untrusted file uploads in Node.js, edge runtimes and browsers.** A file's extension and `Content-Type` are chosen by whoever uploads it, and matching magic bytes do not make it safe: a tiny PNG can declare 4 billion pixels, a ZIP can write outside its folder, and an SVG can run JavaScript.
 
-**[Interactive Documentation & Live Browser Playground →](https://szwedzik.github.io/blobguard-docs/)**
+`blobguard` detects the real type of PNG, JPEG, WebP, GIF, SVG, PDF and ZIP files, then rejects pixel floods, zip bombs, Zip Slip paths, SVG XSS and active PDF content. It has zero dependencies and inspects raw bytes (`Uint8Array`, Node `Buffer`, Web `Blob`/`File`, or disk paths) in sub-millisecond time **before** files reach image decoders (`sharp`), archive extractors, PDF renderers, or object storage.
+
+**[Interactive Documentation & Live Browser Playground →](https://szwedzik.github.io/blobguard/)**
 
 ---
 
@@ -291,7 +293,8 @@ interface GuardRejection {
 
 ## Documentation & Project Links
 
-- [Interactive Docs & Live Playground](https://szwedzik.github.io/blobguard-docs/)
+- [Interactive Docs & Live Playground](https://szwedzik.github.io/blobguard/)
+- Guides: [Next.js](https://szwedzik.github.io/blobguard/guide/nextjs-file-upload-validation), [Express + Multer](https://szwedzik.github.io/blobguard/guide/express-multer-file-validation), [Hono + Cloudflare Workers](https://szwedzik.github.io/blobguard/guide/hono-cloudflare-workers-uploads), [SVG XSS](https://szwedzik.github.io/blobguard/guide/svg-upload-xss), [zip bombs and Zip Slip](https://szwedzik.github.io/blobguard/guide/zip-bomb-zip-slip), [`file-type` vs `blobguard`](https://szwedzik.github.io/blobguard/guide/file-type-vs-blobguard)
 - [Security Policy (`SECURITY.md`)](./SECURITY.md)
 - [Changelog (`CHANGELOG.md`)](./CHANGELOG.md)
 - [Issue Tracker](https://github.com/szwedzik/blobguard/issues)

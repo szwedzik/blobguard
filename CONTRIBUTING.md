@@ -88,4 +88,8 @@ admins can bypass these requirements only when merging a PR (a sole maintainer c
 their own PR). Release tags (`v*`) cannot be moved or deleted.
 
 Changes to public behavior (accepted/rejected inputs, policy options, rejection codes) must also
-update `README.md` and the documentation site in the `blobguard-docs` repository.
+update `README.md` and the documentation site in [`docs/`](./docs/README.md).
+
+The site documents the **latest published** release and deploys on every merge to `main` that touches
+`docs/`. Put docs for unreleased behavior in the follow-up PR that bumps `blobguard` in
+`docs/package.json` after the release, not in the feature PR.

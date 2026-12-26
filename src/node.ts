@@ -131,7 +131,7 @@ async function readExactly(
  * }
  * ```
  *
- * @see https://szwedzik.github.io/blobguard-docs/reference/api#inspectfilepath-guard-filepath-context
+ * @see https://szwedzik.github.io/blobguard/reference/api#inspectfilepath-guard-filepath-context
  */
 export async function inspectFilePath(
   guard: UploadGuard,

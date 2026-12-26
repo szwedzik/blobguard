@@ -25,4 +25,4 @@ Describe the threat and how it is handled. Write "None" if nothing applies. -->
 - [ ] New functionality and bug fixes have tests using synthetic fixtures from `test/fixtures.ts` (no real malware or large binaries)
 - [ ] No runtime dependencies added, and nothing reachable from `src/index.ts` imports `node:*` or uses `Buffer`
 - [ ] New parser loops use `LoopGuard`, and no backtracking regexes run on untrusted input
-- [ ] Public behavior changes are reflected in `README.md` and the docs site (`blobguard-docs`), or there are none
+- [ ] Public behavior changes are reflected in `README.md` and the docs site (`docs/`, updated after the release), or there are none

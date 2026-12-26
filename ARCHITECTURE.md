@@ -66,4 +66,4 @@ and **90 lines per function**.
   supported formats against the built `dist/` bundle.
 
 See also the [assurance case](./ASSURANCE_CASE.md) and the
-[pipeline guide](https://szwedzik.github.io/blobguard-docs/guide/pipeline).
+[pipeline guide](https://szwedzik.github.io/blobguard/guide/pipeline).

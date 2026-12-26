@@ -7,7 +7,7 @@
 /**
  * MIME types supported by `blobguard`'s magic-byte sniffer and format inspectors.
  *
- * @see https://szwedzik.github.io/blobguard-docs/guide/formats
+ * @see https://szwedzik.github.io/blobguard/guide/formats
  */
 export type AllowedMime =
   | "image/png"
@@ -30,7 +30,7 @@ export type AllowedMime =
  * - **SVG:** `SVG_ACTIVE_CONTENT`, `SVG_EXTERNAL_REFERENCE`, `SVG_DTD_DISALLOWED`
  * - **PDF:** `PDF_ACTIVE_CONTENT`
  *
- * @see https://szwedzik.github.io/blobguard-docs/reference/rejection-codes
+ * @see https://szwedzik.github.io/blobguard/reference/rejection-codes
  */
 export type RejectionCode =
   | "EMPTY_FILE"
@@ -59,7 +59,7 @@ export type RejectionCode =
 /**
  * Controls for filename hygiene checks when `context.filename` (or `File.name`) is supplied.
  *
- * @see https://szwedzik.github.io/blobguard-docs/reference/policy#filenamepolicy
+ * @see https://szwedzik.github.io/blobguard/reference/policy#filenamepolicy
  */
 export interface FilenamePolicy {
   /**
@@ -80,7 +80,7 @@ export interface FilenamePolicy {
 /**
  * Controls enforced by the PNG, JPEG, WebP, and GIF binary inspectors.
  *
- * @see https://szwedzik.github.io/blobguard-docs/reference/policy#imagepolicy
+ * @see https://szwedzik.github.io/blobguard/reference/policy#imagepolicy
  */
 export interface ImagePolicy {
   /**
@@ -119,7 +119,7 @@ export interface ImagePolicy {
  *
  * `blobguard` never decompresses ZIP entries; all checks operate strictly on header metadata.
  *
- * @see https://szwedzik.github.io/blobguard-docs/reference/policy#zippolicy
+ * @see https://szwedzik.github.io/blobguard/reference/policy#zippolicy
  */
 export interface ZipPolicy {
   /**
@@ -176,7 +176,7 @@ export interface ZipPolicy {
 /**
  * Controls enforced by the UTF-8 linear SVG token and CSS scanner.
  *
- * @see https://szwedzik.github.io/blobguard-docs/reference/policy#svgpolicy
+ * @see https://szwedzik.github.io/blobguard/reference/policy#svgpolicy
  */
 export interface SvgPolicy {
   /**
@@ -213,7 +213,7 @@ export interface SvgPolicy {
 /**
  * Controls enforced by the PDF header, trailer, and active name-token scanner.
  *
- * @see https://szwedzik.github.io/blobguard-docs/reference/policy#pdfpolicy
+ * @see https://szwedzik.github.io/blobguard/reference/policy#pdfpolicy
  */
 export interface PdfPolicy {
   /**
@@ -232,7 +232,7 @@ export interface PdfPolicy {
  *
  * All limits are validated eagerly; invalid configurations throw `RangeError` or `TypeError`.
  *
- * @see https://szwedzik.github.io/blobguard-docs/reference/policy
+ * @see https://szwedzik.github.io/blobguard/reference/policy
  */
 export interface GuardPolicy {
   /**
@@ -317,7 +317,7 @@ export interface VerdictMeta {
  *
  * Narrowed automatically when checking `if (verdict.ok)`.
  *
- * @see https://szwedzik.github.io/blobguard-docs/reference/api#guardverdict
+ * @see https://szwedzik.github.io/blobguard/reference/api#guardverdict
  */
 export interface GuardAcceptance {
   /**
@@ -357,7 +357,7 @@ export interface GuardAcceptance {
  *
  * Narrowed automatically in the `else` branch of `if (verdict.ok)` or when checking `if (!verdict.ok)`.
  *
- * @see https://szwedzik.github.io/blobguard-docs/reference/api#guardverdict
+ * @see https://szwedzik.github.io/blobguard/reference/api#guardverdict
  */
 export interface GuardRejection {
   /**
@@ -370,7 +370,7 @@ export interface GuardRejection {
   /**
    * Machine-readable rejection code suitable for API responses, HTTP status mapping, and telemetry.
    *
-   * @see https://szwedzik.github.io/blobguard-docs/reference/rejection-codes
+   * @see https://szwedzik.github.io/blobguard/reference/rejection-codes
    */
   code: RejectionCode;
   /** Human-readable explanation of why the upload was rejected. */
@@ -403,14 +403,14 @@ export interface GuardRejection {
  * }
  * ```
  *
- * @see https://szwedzik.github.io/blobguard-docs/reference/api
+ * @see https://szwedzik.github.io/blobguard/reference/api
  */
 export type GuardVerdict = GuardAcceptance | GuardRejection;
 
 /**
  * Immutable upload validator returned by `createGuard`.
  *
- * @see https://szwedzik.github.io/blobguard-docs/reference/api#uploadguard
+ * @see https://szwedzik.github.io/blobguard/reference/api#uploadguard
  */
 export interface UploadGuard {
   /**

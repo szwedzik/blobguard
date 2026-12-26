@@ -149,7 +149,7 @@ const footerParts = [
   `### Install\n\n\`\`\`bash\nnpm install blobguard@${version}\n\`\`\``,
   prevTag
     ? `**Full Changelog**: ${REPO_URL}/compare/${prevTag}...${tag}`
-    : `**Documentation**: https://szwedzik.github.io/blobguard-docs/`,
+    : `**Documentation**: https://szwedzik.github.io/blobguard/`,
 ];
 
 process.stdout.write(`${mainBody}\n\n${footerParts.join("\n\n")}\n`);
