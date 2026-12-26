@@ -1,0 +1,7 @@
+{
+  "name": "blobguard-example",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-01-01",
+  // `wrangler dev` simulates this bucket locally. Create a real one before deploying.
+  "r2_buckets": [{ "binding": "UPLOADS", "bucket_name": "blobguard-example-uploads" }],
+}

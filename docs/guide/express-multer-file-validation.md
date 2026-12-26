@@ -119,5 +119,6 @@ export const uploadErrors: ErrorRequestHandler = (error, _req, res, next) => {
 
 ## Next steps
 
+- Run the [complete example app](https://github.com/szwedzik/blobguard/tree/main/examples/express).
 - See every [rejection code](/reference/rejection-codes) and its suggested HTTP status.
 - Accepting archives? Read about [zip bombs and Zip Slip](/guide/zip-bomb-zip-slip).

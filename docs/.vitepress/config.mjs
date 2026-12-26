@@ -94,6 +94,17 @@ export default defineConfig({
     },
     nav: [
       { text: "Guide", link: "/guide/getting-started", activeMatch: "^/guide/" },
+      {
+        text: "How-To",
+        items: [
+          { text: "Next.js", link: "/guide/nextjs-file-upload-validation" },
+          { text: "Express + Multer", link: "/guide/express-multer-file-validation" },
+          { text: "Hono + Cloudflare Workers", link: "/guide/hono-cloudflare-workers-uploads" },
+          { text: "Prevent SVG XSS", link: "/guide/svg-upload-xss" },
+          { text: "Zip Bombs & Zip Slip", link: "/guide/zip-bomb-zip-slip" },
+          { text: "file-type vs blobguard", link: "/guide/file-type-vs-blobguard" },
+        ],
+      },
       { text: "Reference", link: "/reference/api", activeMatch: "^/reference/" },
       { text: "Playground", link: "/playground" },
       {

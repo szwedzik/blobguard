@@ -90,6 +90,7 @@ Hosts can enforce their own limit before your code runs. [Vercel Functions](http
 
 ## Next steps
 
+- Run the [complete example app](https://github.com/szwedzik/blobguard/tree/main/examples/nextjs).
 - Return better status codes with the [rejection code table](/reference/rejection-codes).
 - Accepting SVG? Read [how to prevent SVG XSS](/guide/svg-upload-xss) first.
 - Re-encode accepted images to strip metadata. See the [defense-in-depth checklist](/guide/security-model#defense-in-depth-checklist).

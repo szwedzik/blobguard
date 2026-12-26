@@ -295,6 +295,7 @@ interface GuardRejection {
 
 - [Interactive Docs & Live Playground](https://szwedzik.github.io/blobguard/)
 - Guides: [Next.js](https://szwedzik.github.io/blobguard/guide/nextjs-file-upload-validation), [Express + Multer](https://szwedzik.github.io/blobguard/guide/express-multer-file-validation), [Hono + Cloudflare Workers](https://szwedzik.github.io/blobguard/guide/hono-cloudflare-workers-uploads), [SVG XSS](https://szwedzik.github.io/blobguard/guide/svg-upload-xss), [zip bombs and Zip Slip](https://szwedzik.github.io/blobguard/guide/zip-bomb-zip-slip), [`file-type` vs `blobguard`](https://szwedzik.github.io/blobguard/guide/file-type-vs-blobguard)
+- [Runnable examples](https://github.com/szwedzik/blobguard/tree/main/examples) for Express, Next.js and Hono on Cloudflare Workers
 - [Security Policy (`SECURITY.md`)](./SECURITY.md)
 - [Changelog (`CHANGELOG.md`)](./CHANGELOG.md)
 - [Issue Tracker](https://github.com/szwedzik/blobguard/issues)

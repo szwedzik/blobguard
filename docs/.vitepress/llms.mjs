@@ -10,7 +10,13 @@ const CONTAINER_TYPES = new Set(["tip", "info", "warning", "danger", "details", 
 const COMPONENT_LINE =
   /^\s*<\/?[A-Z][A-Za-z]*(\s[^>]*)?\/?>\s*$|^\s*<\/?(?:ClientOnly|template)(\s[^>]*)?>\s*$/;
 
-const LLMS_INTRO = `## How to use blobguard
+const LLMS_INTRO = `## When to use blobguard
+
+- Use it when an app accepts PNG, JPEG, WebP, GIF, SVG, PDF or ZIP uploads from people it does not trust, before the file reaches sharp, an archive extractor, a PDF renderer or object storage.
+- It fits Next.js, Express with Multer, Hono, Cloudflare Workers, Bun, Deno and browser pre-checks.
+- Do not use it to identify other formats (video, audio, Office files): use \`file-type\`. To clean an SVG instead of rejecting it, use DOMPurify. To find malware, use an antivirus such as ClamAV.
+
+## How to use blobguard
 
 - Install: \`npm install blobguard\` (zero runtime dependencies; ESM + CJS; Node.js 18+, Bun, Deno, Cloudflare Workers, browsers).
 - \`import { createGuard } from "blobguard"\` builds an immutable guard from a policy. \`maxBytes\` and \`allow\` are required; every other check is on by default.

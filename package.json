@@ -1,6 +1,6 @@
 {
   "name": "blobguard",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Validate untrusted file uploads in Node.js, edge runtimes and browsers: magic-byte file type detection plus zip bomb, pixel flood, SVG XSS and active PDF checks. Zero dependencies.",
   "license": "MIT",
   "author": "Paweł Łukasiewicz",

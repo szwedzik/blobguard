@@ -97,5 +97,6 @@ export async function publish(bucket: R2Bucket, quarantineKey: string): Promise<
 
 ## Next steps
 
+- Run the [complete example app](https://github.com/szwedzik/blobguard/tree/main/examples/hono-workers).
 - Tune limits in the [policy reference](/reference/policy).
 - Read what `blobguard` [does not protect against](/guide/security-model#non-goals).
